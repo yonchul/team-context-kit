@@ -50,6 +50,12 @@ function cli(args, cwd) {
   return spawnSync(process.execPath, [binary, ...args], { cwd, encoding: 'utf8' });
 }
 
+// Cursors are kept per topic; the most recently changed one belongs to the last acknowledged scan.
+function latestCursor(file, handle) {
+  const topics = jsonRead(fs.readFileSync(file, 'utf8')).peers[handle].topics;
+  return Object.values(topics).sort((a, b) => b.order - a.order)[0];
+}
+
 function save(zone, file, data, body) {
   fs.writeFileSync(path.join(zone, file), renderRecord(data, body));
   const id = data.id;
@@ -211,7 +217,7 @@ test('alignment pages across commits, uses missing-cursor fallback, detects dele
   assert.deepEqual(first.records[0].versions.map(item => item.type), ['commit', 'wip']);
   const sha = repo(peer.zone);
   alignment(own, { ...options, ack: first.id });
-  assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.pending.head, sha);
+  assert.equal(latestCursor(file, 'anna').pending.head, sha);
   const moved = 'requirements/PRD-20261129-0002.md';
   git(peer.zone, ['mv', '--', moved, 'requirements/renamed.md']);
   git(peer.zone, ['rm', '--', 'requirements/PRD-20261129-0003.md']);
@@ -231,7 +237,7 @@ test('alignment pages across commits, uses missing-cursor fallback, detects dele
   // Records without a key, reference or term match for the active topic count as covered but are not shown.
   assert.ok(page.coverage[0].unmatched > 0);
   assert.equal(collected.size + page.coverage[0].unmatched, 50);
-  assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.seen, sha);
+  assert.equal(latestCursor(file, 'anna').seen, sha);
   const newer = alignment(own, options);
   assert.equal(newer.coverage[0].mode, 'incremental', JSON.stringify(newer.coverage));
   assert.equal(newer.coverage[0].head, repo(peer.zone));
@@ -344,7 +350,7 @@ test('alignment covers peer records that do not match the active topic without p
   assert.equal(scan.coverage[0].unmatched, 50);
   alignment(own, { ...options, active: { topics: ['unrelated-topic'] }, ack: scan.id });
   const file = path.join(own.zone, 'context', 'peers-seen.json');
-  assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.seen, scan.coverage[0].head);
+  assert.equal(latestCursor(file, 'anna').seen, scan.coverage[0].head);
   // A filtered acknowledgement covers only that topic, so a later scan without a topic starts full coverage.
   const unfiltered = alignment(own, { state: options.state });
   assert.equal(unfiltered.coverage[0].mode, 'full');
@@ -384,9 +390,39 @@ test('a finding saved with the earlier fingerprint keeps its resolved status', (
   assert.equal(kept.status, 'resolved');
   assert.equal(kept.resolution_decision_id, 'DEC-20261129-A021');
   assert.equal(kept.subjects[input.subject].fingerprint_version, 2);
+  // An unrelated paragraph committed before the first review after the upgrade: the earlier fingerprint is
+  // rebuilt from the revisions stored with the subject, so the status still holds.
+  atomicWrite(created.file, withSubject(legacy));
+  fs.appendFileSync(path.join(peer.zone, relative), '\n## Appendix\n\nUnrelated paragraph.\n');
+  git(peer.zone, ['add', '--', relative]);
+  git(peer.zone, ['commit', '-m', 'Unrelated appendix before the first review']);
+  const later = { ...input, evidence: [evidence[0], { ...evidence[1], revision: repo(peer.zone) }] };
+  const migrated = planFinding(own, later, options);
+  assert.equal(migrated.notify, false);
+  assert.equal(frontMatter(migrated.target).data.status, 'resolved');
+  assert.equal(frontMatter(migrated.target).data.resolution_decision_id, 'DEC-20261129-A021');
   // A stored fingerprint that matches neither formula is still treated as changed evidence.
   atomicWrite(created.file, withSubject('0'.repeat(64)));
   assert.equal(planFinding(own, input, options).notify, true);
+});
+
+test('a deletion filtered out by another topic is still reported when its own topic returns', () => {
+  const { own, peer, options } = setupDemo();
+  const topicA = { related: ['anna:PRD-20261129-0005'] };
+  const topicB = { topics: ['unrelated-topic'] };
+  const acknowledge = active => {
+    const scan = alignment(own, { state: options.state, active });
+    alignment(own, { state: options.state, active, ack: scan.id });
+    return scan;
+  };
+  assert.deepEqual(acknowledge(topicA).records.map(item => item.id), ['PRD-20261129-0005']);
+  git(peer.zone, ['rm', '-q', '--', 'requirements/PRD-20261129-0005.md']);
+  git(peer.zone, ['commit', '-m', 'Remove a requirement']);
+  assert.deepEqual(acknowledge(topicB).records, []);
+  const back = alignment(own, { state: options.state, active: topicA });
+  assert.equal(back.coverage[0].mode, 'incremental');
+  assert.deepEqual(back.records.map(item => [item.id, item.versions.map(version => version.type)]),
+    [['PRD-20261129-0005', ['deleted']]]);
 });
 
 test('search and alignment keep working for remaining members after a peer is archived', () => {
