@@ -222,7 +222,7 @@ Commands that make administrative or record changes normally show a preview. App
 | `ctx archive` and `ctx archive --id ID` | List archive candidates, held records and review-due records, then preview and apply a move to `archive/` or a `--restore`. |
 | `ctx review` and `ctx review apply` | Review Git status, diff and working bytes, then apply the approved commit or stash to exact paths. |
 | `ctx doctor` | Check path lengths, Git integrity, possible conflict copies, and access symptoms. |
-| `ctx upgrade --team` and `ctx upgrade` | Publish a template version to the manifest, then preview and apply managed updates and the standalone checker in each personal zone. An edited checker is reported as a conflict. |
+| `ctx upgrade --team` and `ctx upgrade` | Publish a template version to the manifest, then preview and apply managed updates and the standalone checker in each personal zone. A checker that matches neither the zone's recorded baseline nor a file an earlier build shipped is reported as a conflict; review the diff and repeat with `--replace-checker` to replace it. |
 | `ctx offboard --handle anna --successor yaroslav` | Preview open questions and an archive move. Confirm handoff and revoked access before applying. |
 | `ctx migrate-json` | Convert older YAML zones using the previous build's bundled parser. [Migration steps](docs/records.md#convert-a-zone-from-the-yaml-build) |
 

@@ -539,10 +539,21 @@ test('upgrade preserves author text and reports a modified managed block', () =>
   // A zone from an earlier build has an older standalone checker and no checker baselines.
   const checker = path.join(own.zone, 'scripts/lib/check.js');
   const current = fs.readFileSync(checker, 'utf8');
-  fs.writeFileSync(checker, current.replace(/\n      \/\/ Optional lifecycle fields[\s\S]*?expected the former path'\);\n/, '\n'));
+  const released = current.replace(/\n      \/\/ Optional lifecycle fields[\s\S]*?expected the former path'\);\n/, '\n');
   const earlier = jsonRead(fs.readFileSync(meta, 'utf8'));
   delete earlier.scripts;
   fs.writeFileSync(meta, jsonWrite(earlier));
+  // Without a baseline, an installed checker that no build shipped may hold the owner's edit.
+  fs.writeFileSync(checker, released + '// owner edit\n');
+  const unknown = planUpgrade(own);
+  assert.match(unknown.conflicts.find(item => item.file === 'scripts/lib/check.js').reason, /does not match a released kit version/);
+  assert.deepEqual(unknown.changes.filter(item => item.relative.startsWith('scripts/')), []);
+  assert.ok(planUpgrade(own, { replaceChecker: true }).changes.some(item => item.relative === 'scripts/lib/check.js'));
+  // A file an earlier build shipped is replaced without a conflict.
+  const shipped = require('../lib/checker-history.json').scripts['scripts/lib/check.js'];
+  shipped.push(digest(released));
+  after(() => shipped.pop());
+  fs.writeFileSync(checker, released);
   const id = 'PRD-20261129-A400';
   save(own.zone, 'requirements/' + id + '.md', { ...metadata('PRD', id, 'anna', 'Reviewed', '2026-11-29'), last_reviewed: 'invalid' }, '\n# Reviewed\n');
   const script = () => spawnSync(process.execPath, [path.join(own.zone, 'scripts/check_context.js')], { cwd: own.zone, encoding: 'utf8' });
@@ -781,5 +792,31 @@ test('archive refuses current records, follows path and Obsidian links, and remo
   assert.match(withdrawn, /\[\[archive\/PRD-20261129-0003\.md\]\]/);
   assert.doesNotMatch(read('requirements/README.md'), /PRD-20261129-0003/);
   assert.equal(read('archive/README.md').match(/PRD-20261129-0003\]/g).length, 1);
+  assert.deepEqual(checkZone(own).errors, []);
+});
+
+test('archive keeps percent-encoded file names in Markdown links, Obsidian links and the register', () => {
+  const { own } = setupDemo();
+  const zone = own.zone;
+  const read = relative => fs.readFileSync(path.join(zone, relative), 'utf8');
+  const id = 'PRD-20261129-A500';
+  fs.writeFileSync(path.join(zone, 'requirements/export#v2.md'), renderRecord({ ...metadata('PRD', id, 'yaroslav', 'Export v2', '2026-11-29'), status: 'superseded' },
+    '\n# Export v2\n\n## Requirements\n\nOld wording.\n'));
+  fs.appendFileSync(path.join(zone, 'requirements/README.md'), '| [' + id + '](export%23v2.md) | Export v2 | superseded |\n');
+  const { data, body } = frontMatter(read('requirements/PRD-20261129-0008.md'));
+  atomicWrite(path.join(zone, 'requirements/PRD-20261129-0008.md'), renderRecord({ ...data, status: 'withdrawn' }, body +
+    '\n[Old export](export%23v2.md#requirements), [[requirements/export%23v2#Requirements|Old]] and [[export%23v2|Sibling]].\n'));
+  fs.appendFileSync(path.join(zone, 'CHANGELOG.md'), '\nSee [[export%23v2|by name]].\n');
+  assert.deepEqual(checkZone(own).errors, []);
+  git(zone, ['add', '--all']);
+  git(zone, ['commit', '-qm', 'Encoded file name']);
+  applyChanges(zone, planArchive(own, { ids: [id] }).changes);
+  const linking = read('requirements/PRD-20261129-0008.md');
+  assert.match(linking, /\[Old export\]\(\.\.\/archive\/export%23v2\.md#requirements\)/);
+  assert.match(linking, /\[\[archive\/export%23v2#Requirements\|Old\]\]/);
+  // A sibling link would climb with ../ and switches to the zone-root form; a link by unique name still resolves.
+  assert.match(linking, /\[\[archive\/export%23v2\|Sibling\]\]/);
+  assert.match(read('CHANGELOG.md'), /\[\[export%23v2\|by name\]\]/);
+  assert.match(read('archive/README.md'), /\| \[PRD-20261129-A500\]\(export%23v2\.md\) \|/);
   assert.deepEqual(checkZone(own).errors, []);
 });

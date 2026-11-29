@@ -30,7 +30,7 @@ Administration
            [--state DIR --single-root --peer HANDLE] [--yes] [--initial-commit]
   ctx workspace-path [--handle HANDLE --root DIR --state DIR]
   ctx doctor [--root DIR --handle HANDLE --sync-status STATUS --reference FILE --require-cloud]
-  ctx upgrade [--root DIR --handle HANDLE] [--team] [--yes]
+  ctx upgrade [--root DIR --handle HANDLE] [--team] [--replace-checker] [--yes]
   ctx migrate-json --legacy-parser FILE [--team --root DIR | --root DIR --handle HANDLE] [--yes]
   ctx migrate-json --legacy-parser FILE --input FILE
   ctx offboard --handle HANDLE --successor HANDLE [--root DIR]
@@ -59,7 +59,7 @@ const strings = [
 ];
 const booleans = [
   'yes', 'library-root', 'single-root', 'initial-commit', 'team', 'require-cloud',
-  'confirm-handoff', 'confirm-revocation', 'help', 'version', 'restore',
+  'confirm-handoff', 'confirm-revocation', 'help', 'version', 'restore', 'replace-checker',
 ];
 const multiple = ['peer', 'term', 'path', 'id'];
 const { values: options, positionals: args } = parseCli();
@@ -297,7 +297,7 @@ async function main() {
     for (const item of result.messages) console.log(item.level + ' [' + item.area + '] ' + item.detail);
     process.exitCode = result.ok ? 0 : 1;
   } else if (command === 'upgrade') {
-    const plan = planUpgrade(context);
+    const plan = planUpgrade(context, { replaceChecker: options['replace-checker'] });
     showDiff([...plan.changes, ...plan.conflicts.filter(item => item.installed).map(item => ({
       relative: item.file, before: item.installed, after: item.replacement,
     }))]);

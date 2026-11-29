@@ -1,0 +1,26 @@
+{
+  "note": "SHA-256 of LF-normalized standalone checker files shipped before zones recorded checker baselines in .ctx-zone.json. ctx upgrade replaces an installed file without a baseline only when it matches one of these.",
+  "scripts": {
+    "scripts/check_context.js": [
+      "baf37d3ee831990d15248893a6461b93c78692f0cf44f83802f7e64670850dc0"
+    ],
+    "scripts/lib/files.js": [
+      "242053da4b3f41e1fe23b697ef63d81d25a4c236c5a1a4fd535a8e60c795ac23"
+    ],
+    "scripts/lib/model.js": [
+      "0037968a07a2e04be46d3f3a1f53bb33e7e9a13a6b0c2c2aaa1674c4ab1d7d0b",
+      "5e3f489f349b9e282f266488fadaac4ec9098f1893a72ab1ca3aa3ce0f38eaa5"
+    ],
+    "scripts/lib/records.js": [
+      "0e548306f0f8b25d942629c68f3be957b52eec677320b968d09bcce59d0f650b",
+      "8be5770f1a0b15e7c049d2ef29eb028545890137c384f843f7ece3c3d4ba8842",
+      "bbaaf5dfeef729b9526922e30ab85b514e27a3ab4c42c3fb8adfd5cf5ac47f36"
+    ],
+    "scripts/lib/check.js": [
+      "0a652ae1367285c2ac5b470b2611d911bf488df1081b8b4d131a1a886c22ec97",
+      "4e292cd58dda281abe60bc1f16e7f3671423eeddc9a442b5af6a706383eb4c5c",
+      "66be568e1f46230c2c57b3406b12c10b2baf40e977b35aa7ff3189e54a201ba8",
+      "d72919a284738154b45efa05e7d493b9de8796d42b58c0edaa1f535ed98f633e"
+    ]
+  }
+}
