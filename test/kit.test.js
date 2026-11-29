@@ -534,6 +534,28 @@ test('upgrade preserves author text and reports a modified managed block', () =>
   assert.deepEqual(planUpgrade(own).changes, []);
   fs.writeFileSync(file, installed.replace('## Close', '## Changed manually'));
   assert.match(planUpgrade(own).conflicts[0].reason, /managed block was edited/);
+  fs.writeFileSync(file, installed);
+
+  // A zone from an earlier build has an older standalone checker and no checker baselines.
+  const checker = path.join(own.zone, 'scripts/lib/check.js');
+  const current = fs.readFileSync(checker, 'utf8');
+  fs.writeFileSync(checker, current.replace(/\n      \/\/ Optional lifecycle fields[\s\S]*?expected the former path'\);\n/, '\n'));
+  const earlier = jsonRead(fs.readFileSync(meta, 'utf8'));
+  delete earlier.scripts;
+  fs.writeFileSync(meta, jsonWrite(earlier));
+  const id = 'PRD-20261129-A400';
+  save(own.zone, 'requirements/' + id + '.md', { ...metadata('PRD', id, 'anna', 'Reviewed', '2026-11-29'), last_reviewed: 'invalid' }, '\n# Reviewed\n');
+  const script = () => spawnSync(process.execPath, [path.join(own.zone, 'scripts/check_context.js')], { cwd: own.zone, encoding: 'utf8' });
+  assert.equal(script().status, 0);
+  const refresh = planUpgrade(own);
+  assert.deepEqual(refresh.changes.map(item => item.relative), ['scripts/lib/check.js', '.ctx-zone.json']);
+  applyUpgrade(refresh);
+  assert.equal(fs.readFileSync(checker, 'utf8'), current);
+  const local = script();
+  assert.equal(local.status, 1);
+  assert.match(local.stdout, /\[last_reviewed\] expected a valid ISO date/);
+  fs.appendFileSync(checker, '// local edit\n');
+  assert.match(planUpgrade(own).conflicts[0].reason, /installed checker was edited/);
 });
 
 test('doctor reports a supplied byte divergence and known conflict copies', () => {
@@ -638,7 +660,7 @@ test('archive moves finished records by lifecycle, keeps links and registers, an
   assert.equal(archiveReport(own, { today: '2027-06-01' }).review_due.length, 0);
 
   assert.throws(() => planArchive(own, { ids: ['PRD-20261129-0003'], today: '2027-06-01' }), /cited by current work.*PRD-20261129-0004/);
-  assert.throws(() => planArchive(own, { ids: ['PRD-20261129-0001'], today: '2027-06-01' }), /set a final status/);
+  assert.throws(() => planArchive(own, { ids: ['PRD-20261129-0001'], today: '2027-06-01' }), /status draft is current/);
   const plan = planArchive(own, { ids: ['PRD-20261129-0002'], today: '2027-06-01' });
   assert.deepEqual(plan.moves, [{ id: 'PRD-20261129-0002', from: 'requirements/PRD-20261129-0002.md', to: 'archive/PRD-20261129-0002.md', status: 'superseded' }]);
   assert.ok(displayChanges(plan.changes).every(item => typeof item.before === 'string' && typeof item.after === 'string'));
@@ -684,11 +706,11 @@ test('archive moves finished records by lifecycle, keeps links and registers, an
   assert.equal(workspace.settings['search.exclude']['anna/archive/**'], true);
 });
 
-test('a current record archives with status archived, and an archived finding that reopens returns to findings', () => {
+test('a record with status archived moves, and an archived finding that reopens returns to findings', () => {
   const { own, peer, options } = setupDemo();
   const zone = own.zone;
   const stakeholder = 'PPL-20261129-A200';
-  save(zone, 'people/' + stakeholder + '.md', { ...metadata('PPL', stakeholder, 'yaroslav', 'Former sponsor', '2026-11-29'), status: 'current' }, '\n# Former sponsor\n');
+  save(zone, 'people/' + stakeholder + '.md', { ...metadata('PPL', stakeholder, 'yaroslav', 'Former sponsor', '2026-11-29'), status: 'archived' }, '\n# Former sponsor\n');
   const relative = 'requirements/PRD-20261129-0001.md';
   const entry = state => ({ record: state.member.handle + ':PRD-20261129-0001', path: relative,
     revision: repo(state.zone), locator: 'Requirements', quote: state === own ? 'CSV is the only export format for R1.' : 'XLSX is the only export format for R1.' });
@@ -721,4 +743,43 @@ test('a current record archives with status archived, and an archived finding th
   const check = checkZone(own);
   assert.deepEqual(check.errors, []);
   assert.deepEqual(check.warnings.filter(item => item.field === 'status'), []);
+});
+
+test('archive refuses current records, follows path and Obsidian links, and removes compact register rows', () => {
+  const { own } = setupDemo();
+  const zone = own.zone;
+  const read = relative => fs.readFileSync(path.join(zone, relative), 'utf8');
+  const rewrite = (relative, change, extra = '') => {
+    const { data, body } = frontMatter(read(relative));
+    atomicWrite(path.join(zone, relative), renderRecord({ ...data, ...change }, body + extra));
+  };
+  // Approved requirements are current work, as the report and search classify them.
+  rewrite('requirements/PRD-20261129-0002.md', { status: 'approved' });
+  // A finished record linked by path from a current record is held back.
+  const previous = 'PRD-20261129-A300';
+  save(zone, 'requirements/previous-export.md', { ...metadata('PRD', previous, 'yaroslav', 'Previous export', '2026-11-29'), status: 'superseded' }, '\n# Previous\n');
+  rewrite('requirements/PRD-20261129-0004.md', {}, '\nSee [previous export requirements](previous-export.md).\n');
+  // Obsidian links in a retired record and a compact register row for the archived record.
+  rewrite('requirements/PRD-20261129-0003.md', { status: 'superseded' });
+  rewrite('requirements/PRD-20261129-0008.md', { status: 'withdrawn' },
+    '\n[[requirements/PRD-20261129-0003#Requirements|Original export specification]] and [[PRD-20261129-0003.md]].\n');
+  const register = path.join(zone, 'requirements/README.md');
+  fs.writeFileSync(register, read('requirements/README.md').replace(/^\| \[PRD-20261129-0003\]/m, '|[PRD-20261129-0003]'));
+  assert.deepEqual(checkZone(own).errors, []);
+  git(zone, ['add', '--all']);
+  git(zone, ['commit', '-qm', 'Prepare archive cases']);
+
+  assert.throws(() => planArchive(own, { ids: ['PRD-20261129-0002'] }), /status approved is current/);
+  const report = archiveReport(own);
+  assert.deepEqual(report.blocked.find(item => item.id === previous).by, ['PRD-20261129-0004']);
+  assert.ok(!report.candidates.some(item => item.id === previous));
+  assert.throws(() => planArchive(own, { ids: [previous] }), /cited by current work \(PRD-20261129-0004\)/);
+
+  applyChanges(zone, planArchive(own, { ids: ['PRD-20261129-0003'] }).changes);
+  const withdrawn = read('requirements/PRD-20261129-0008.md');
+  assert.match(withdrawn, /\[\[archive\/PRD-20261129-0003#Requirements\|Original export specification\]\]/);
+  assert.match(withdrawn, /\[\[archive\/PRD-20261129-0003\.md\]\]/);
+  assert.doesNotMatch(read('requirements/README.md'), /PRD-20261129-0003/);
+  assert.equal(read('archive/README.md').match(/PRD-20261129-0003\]/g).length, 1);
+  assert.deepEqual(checkZone(own).errors, []);
 });

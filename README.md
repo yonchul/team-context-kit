@@ -157,9 +157,9 @@ Agents read the section registers first, so a record that is still listed there 
 - **Due for review:** current records whose `last_reviewed` (or `updated`) is older than a year (`--review-after`). Age only prompts the owner to confirm, update, or retire them.
 - **To restore:** archived records whose status is current again.
 
-Preview a move with `ctx archive --id PRD-20261129-0001` and apply it with `--yes`. The record keeps its ID and moves to `archive/`. It gains `archived_at` and `archived_from`, a `current` status becomes `archived`, and registers and relative links are updated. `ctx archive --restore --id …` moves it back. A finding that reopens while archived returns to `findings/` automatically.
+Preview a move with `ctx archive --id PRD-20261129-0001` and apply it with `--yes`. Only finished records move: an approved requirement, an accepted decision, or a stakeholder or runbook with status `current` stays until it is superseded, withdrawn or set to `archived`, and the command refuses records held by current work. The record keeps its ID and moves to `archive/`. It gains `archived_at` and `archived_from`, and the command updates registers, Markdown links and Obsidian links in the style they were written. `ctx archive --restore --id …` moves it back. A finding that reopens while archived returns to `findings/` automatically.
 
-`ctx search` and `ctx alignment` list archived and retired records after current ones and label each result with its `tier`. The generated workspace leaves `archive/` out of editor search.
+Links count as references, not only IDs, so a current record that links to a finished one by path also holds it back. `ctx search` and `ctx alignment` list archived and retired records after current ones and label each result with its `tier`. The generated workspace leaves `archive/` out of editor search.
 
 Store restricted transcripts, private notes, and personal material outside the synced zone. A team reader may be able to see any working file, stash, or older revision stored there, including files ignored by Git.
 
@@ -222,7 +222,7 @@ Commands that make administrative or record changes normally show a preview. App
 | `ctx archive` and `ctx archive --id ID` | List archive candidates, held records and review-due records, then preview and apply a move to `archive/` or a `--restore`. |
 | `ctx review` and `ctx review apply` | Review Git status, diff and working bytes, then apply the approved commit or stash to exact paths. |
 | `ctx doctor` | Check path lengths, Git integrity, possible conflict copies, and access symptoms. |
-| `ctx upgrade --team` and `ctx upgrade` | Publish a template version to the manifest, then preview and apply managed updates in each personal zone. |
+| `ctx upgrade --team` and `ctx upgrade` | Publish a template version to the manifest, then preview and apply managed updates and the standalone checker in each personal zone. An edited checker is reported as a conflict. |
 | `ctx offboard --handle anna --successor yaroslav` | Preview open questions and an archive move. Confirm handoff and revoked access before applying. |
 | `ctx migrate-json` | Convert older YAML zones using the previous build's bundled parser. [Migration steps](docs/records.md#convert-a-zone-from-the-yaml-build) |
 
