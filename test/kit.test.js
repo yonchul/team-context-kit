@@ -442,8 +442,11 @@ test('legacy finding migration reads YAML-era revisions and follows renamed evid
   applyFinding(created);
   const saved = frontMatter(fs.readFileSync(created.file, 'utf8'));
   const file = path.join(peer.zone, relative);
-  const json = fs.readFileSync(file, 'utf8');
-  const { data, body } = frontMatter(json);
+  const original = frontMatter(fs.readFileSync(file, 'utf8'));
+  // The earlier serializer single-quoted a scope containing an apostrophe and a colon, doubling the apostrophe.
+  const data = { ...original.data, scope: "customer's export: internal" };
+  const { body } = original;
+  const json = renderRecord(data, body);
   const ownData = frontMatter(ownBytes).data;
   // Store the subject as the previous build did: no version field, whole-file hashes, record order anna then
   // yaroslav. The scope keys come from the metadata that build read.
@@ -456,7 +459,7 @@ test('legacy finding migration reads YAML-era revisions and follows renamed evid
       subjects: { 'r1-export-format': { fingerprint, revisions: [annaRev, ownRev] } } }, saved.body));
   };
   // A revision from the YAML build, followed by the JSON migration commit.
-  const yaml = '---\nid: ' + data.id + '\nkind: ' + data.kind + '\nscope: ' + data.scope + '\nfeature: "' + data.feature +
+  const yaml = '---\nid: ' + data.id + '\nkind: ' + data.kind + "\nscope: '" + data.scope.replaceAll("'", "''") + "'\nfeature: \"" + data.feature +
     '"\nrelease: ' + data.release + '\n---\n' + body;
   fs.writeFileSync(file, yaml);
   git(peer.zone, ['commit', '-qam', 'YAML build revision']);
