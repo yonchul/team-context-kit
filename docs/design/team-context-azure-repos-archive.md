@@ -1,72 +1,72 @@
-# Історичний додаток. Попередній дизайн Azure Repos
+# Historical appendix: Previous Azure Repos design
 
-Нижче збережено попередній варіант для довідки щодо Git, Azure ACL і MCP. Попередня ідея спільної зони погодження та всі пов’язані з нею PR і критерії приймання вилучені з вимог продукту. Чинні сценарії наведені в документі «Командний контекст проєкту». Цей архів виключено з вхідних матеріалів генератора й критеріїв приймання.
+This earlier design is retained as a reference for Git, Azure access controls, and MCP. The shared approval zone, its pull requests, and its acceptance criteria were withdrawn from the product requirements. See the [Team project context plan](team-context-implementation-plan.md) for the current scenarios. The kit generator and current acceptance process exclude this archive.
 
-### G1. Що отримає команда
+### G1. What the team receives
 
-Адміністратор клонує kit, запускає `context init`, обирає сховище й джерела, передає склад команди та правила погодження. Команда отримує персональні робочі зони, спільний каталог відповідальних і захищену зону чинних домовленостей. Працівник відкриває свою зону у звичному агенті. Достатньо написати «розбери цю зустріч у контексті поточних задач», щоб отримати джерела, зміни, відкриті питання та адресата для уточнення.
+The administrator clones the kit, runs `context init`, selects storage and sources, and supplies a roster and approval rules. The team receives personal work zones, a shared directory of owners, and a protected zone for current agreements. Each person opens their zone in their usual agent and can ask “Process this meeting in the context of my current work” to get sources, proposed changes, open questions, and the appropriate person to ask.
 
-**Для окремого Git-профілю пропонується Azure DevOps Services, окремий приватний Azure Repo на учасника, один спільний repo і read-only MCP для пошуку.** Окремий приватний ADO project для контексту спрощує ізоляцію від прав Contributors у проєкті розробки. Work Items, Wiki й код можуть залишатися в існуючому ADO project. Якщо створювати окремий project не дозволено, ті самі репозиторії можна розмістити в чинному після перевірки успадкованих прав. Назва провайдера, назва клієнта, структура команди й домени рішень задаються конфігурацією.
+**The proposed Git profile uses Azure DevOps Services, a private Azure Repo per member, one shared repo, and a read-only MCP connection for search.** A separate private Azure DevOps project simplifies isolation from Contributors in the development project. Work Items, Wiki, and code can remain in an existing project. Where a separate project cannot be created, host the context repos in the existing project after checking inherited permissions. Configure the provider, client, team structure, and decision domains.
 
-**Чому CLI плюс skill.** Skill збирає відповіді, пояснює план та запускає ті самі операції, що й CLI. CLI детерміновано обчислює зміни, налаштовує права, перевіряє результат і відновлюється після збою. Звичайний співробітник не потребує адміністративного CLI для щоденної роботи. Для пілота варто використати Node.js/TypeScript та Git, оскільки вхідний bootstrap уже містить перевіряльник на Node.js. Окремий сервер і база векторів для старту не потрібні за умови, що пройде перевірка пошуку в §8.
+**CLI and skill.** The skill gathers answers, explains the plan, and invokes the same operations as the CLI. The CLI deterministically computes changes, applies permissions, verifies results, and recovers from failures. Members use their agent for daily work. The proposed pilot uses Node.js or TypeScript and Git because the original bootstrap already includes a Node.js checker. Successful search tests in G8 allow the pilot to start without a separate server or vector database.
 
-### G2. Що беремо з персонального CBRE Context
+### G2. What comes from personal CBRE Context
 
-| Частина bootstrap | Що успадковує кожен | Що додає або уточнює командний kit |
-|---|---|---|
-| §§1–5. Вхідні дані, структура, доступ | Однакова структура для всіх ролей, `AGENTS.md`, правила, шаблони, реєстри, `INDEX`, `PROJECT`, `STATE`, `HANDOFF`, `OPEN-QUESTIONS` | Генерує персональні значення з manifest, звіряє identity при першому вході, розрізняє логічний шлях і фізичний repo |
-| §§6–8. Записи й походження | Англійська для збережених записів, мова чату на вибір, стабільні ID, строкові значення YAML, автор, дата, версія, точний локатор. Переклад позначений як English rendition | Кваліфіковані посилання між зонами й версія джерела. Шаблони прикладів містять лише вигадані дані |
-| §§9–12. Щоденна робота | Спочатку джерело, потім висновок. Розрізняємо повідомлене, перевірене та припущення. Конфлікт фіксується в зоні автора з питанням і джерелами | Пошук у дозволених зонах, зіставлення з чинною редакцією та Work Item, маршрутизація за доменом і scope |
-| §§13–15. Git і публікація | Точковий staging, історія змін, схвалення конкретного зовнішнього запису, перевірка ревізії, читання результату після запису | Явний командний режим публікації. Майстер показує, коли локальна нотатка стає видимою колегам. Чернетка в `temp/` у пошук не потрапляє |
-| §§16–20. Ролі, конфіденційність, перевірка, нова сесія | Спільна структура, рольові маршрути, короткий старт нової сесії та перевірка цілісності | Додаємо team lead та architect, міжрепозиторний resolver, перевірку прав та інтеграційні сценарії |
+| Bootstrap section | Inherited by every member | What the team kit adds or clarifies |
+| --- | --- | --- |
+| §§1–5. Inputs, layout, and access | Identical layout across roles, `AGENTS.md`, rules, templates, registers, INDEX, PROJECT, STATE, HANDOFF, and OPEN-QUESTIONS | Generate personal values from the manifest, verify identity on first join, and distinguish logical path and physical repo. |
+| §§6–8. Records and provenance | English saved records, a chat language of choice, stable IDs, YAML string values, author, date, version, and exact locator. Translations carry the English rendition label. | Add qualified cross-zone links and source revisions. Use fictional examples in templates. |
+| §§9–12. Daily work | Start with evidence. Distinguish reported statements, verified findings, and assumptions. Log conflicts with a question and sources in the author's zone. | Search approved zones, compare with the current revision and Work Item, and route questions by domain and scope. |
+| §§13–15. Git and publication | Selective staging, change history, approval for specific external writes, revision checks, and read-back after a write | Define an explicit team publication mode. Show when a local note becomes visible to peers. Exclude drafts in `temp/` from search. |
+| §§16–20. Roles, privacy, verification, and new sessions | Common structure, role-based routes, a short session start, and integrity checks | Add team lead and architect roles, a cross-repo resolver, permission checks, and integration scenarios. |
 
-Джерело для генерації — переносна частина між `BEGIN COPYABLE PROMPT` та `END COPYABLE PROMPT`. Додаток після маркера призначений власнику вихідного контексту. Він не входить у командний пакет. До публічного або міжклієнтського kit потрапляють узагальнені правила та синтетичні приклади. Перший реліз має фіксувати версію шаблонів і таблицю відповідності секціям bootstrap.
+The portable source material runs between `BEGIN COPYABLE PROMPT` and `END COPYABLE PROMPT`. The appendix after that marker is for the owner of the original context. Publish generalized rules and synthetic examples in a public or cross-client kit. Record the template version and a mapping to the original bootstrap sections in the first release.
 
-Варто виправити конкретну неузгодженість перед генерацією. Процедура конфліктів пропонує `needs_review` для PRD, а перевіряльник дозволяє `draft`, `in_review`, `approved`, `superseded`, `withdrawn`. Для PRD пропоную `in_review`, для BUS — `needs_review`. Стан відкритого конфлікту зберігати в Q-записі. Перевіряльник, шаблони та інструкції мають використовувати одну версіоновану схему.
+Resolve a status discrepancy before generation. The conflict process suggests `needs_review` for PRD, while the checker permits `draft`, `in_review`, `approved`, `superseded`, and `withdrawn`. Use `in_review` for PRD and `needs_review` for BUS. Track an open conflict in a Q record. Share one versioned schema across checker, templates, and instructions.
 
-### G3. Де зберігати контекст і через що його читати
+### G3. Storage and read access
 
-Сховище, MCP і система офіційного обліку вибираються окремо. Наприклад, SharePoint може зберігати файли, а ADO Boards — задачі тієї самої команди.
+Choose storage, MCP, and the system of record independently. For example, SharePoint can store files while Azure Boards stores the same team's tasks.
 
-| Варіант | Як забезпечити власнику RW, колегам RO | Пошук, версії та погодження | Коли обрати |
-|---|---|---|---|
-| **Azure Repos, repo на людину** | Repo ACL і групи. Інші учасники мають Read. Спільний repo має захищену main | ADO MCP, Git SHA, PR із required reviewers. Пошук Markdown перевірити на тестових даних | Варіант для команд із дозволом створювати repo і доступом усіх ролей до Repos |
-| **Один Azure Git repo, каталоги учасників** | Path filters призначають рев’юерів до PR. Користувач із правом запису в робочу гілку може змінити в ній чужий файл | Простий спільний vault, атомарні зміни, зручні посилання. Захист main залежить від PR | Варіант для команди, яка явно погодиться захищати тільки прийняту гілку. Не задовольняє вимогу ізоляції запису в кожній зоні |
-| **SharePoint document library, папка на людину** | Окремі дозволи папок після розриву успадкування. Окремо обмежити можливість роздавати права | M365/Graph-адаптер із delegated access, пошук файлів, item ID і версія. Треба реалізувати погодження, генерацію файлів та інтеграцію агентського клієнта | Кандидат, якщо PM, BA й дизайнери працюють переважно в M365 або мають лише Stakeholder в ADO |
-| **SMB, наприклад Azure Files, або керована мережева папка** | Персональна identity, дозволи на share і каталог. MCP читає як користувач. Потрібно перевірити успадкування при створенні та переміщенні | Власний або налаштований файловий MCP, окремі історія версій і погодження. Один vault природно об’єднує каталоги | Коли обов’язкові справжні папки, клієнт використовує VDI або дозволяє лише внутрішнє сховище |
-| **Локальний workspace із тестовими файлами** | Окремі користувачі ОС або ізольовані тестові середовища. Дві папки одного користувача самі по собі ізоляції не дають | Локальний адаптер для перевірки шаблонів, графа й сценаріїв без доступу до клієнта | Розробка kit та демонстрації до підключення ADO |
+| Option | Owner write access and peer read access | Search, revisions, and review | When to choose it |
+| --- | --- | --- | --- |
+| **Azure Repos, one repo per person** | Repo ACLs and groups. Peers have Read. The shared repo has a protected main branch. | Azure DevOps MCP, Git SHAs, pull requests with required reviewers. Test Markdown search with sample data. | Teams with repo creation permission and Azure Repos access across roles. |
+| **One Azure Git repo with member folders** | Path filters assign PR reviewers. A writer on a working branch can edit another person's file. | A simple shared vault, atomic changes, and convenient links. PRs protect main. | Teams that explicitly agree to protect the accepted branch alone. Per-zone write isolation needs separate repo permissions. |
+| **SharePoint library, one folder per person** | Folder permissions after breaking inheritance. Restrict who can grant access separately. | An M365 or Graph adapter with delegated access, file search, item IDs, and versions. Implement approval, file generation, and agent integration. | Candidates include product managers, business analysts, and designers who primarily use M365 or have Stakeholder access in Azure DevOps. |
+| **SMB, Azure Files, or a managed network folder** | Personal identity and share and folder permissions. MCP reads as the user. Check inheritance at creation and after moves. | A custom or configured filesystem MCP. Version history and approval are separate. One vault can naturally cover all folders. | Environments requiring physical folders, VDI, or approved internal storage. |
+| **Local workspace with test files** | Separate OS users or isolated test environments. Access isolation requires separate identities or environments. | A local adapter for testing templates, relationships, and workflows without access to a client. | Kit development and demonstrations before connecting Azure DevOps. |
 
-ADO Wiki можна підключати як затверджену документацію або публікувати в неї погоджені зміни окремою операцією. У цьому Git-профілі Azure Files та SharePoint розглядаються для порівняння. Робочий профіль SharePoint описаний у §§1–4 основного плану. В обох випадках потрібна окрема перевірка версійності, effective permissions, доступних MCP-операцій та збереження робочого процесу з §2. [Azure Repos permissions](https://learn.microsoft.com/en-us/azure/devops/repos/git/set-git-repository-permissions?view=azure-devops) · [Branch policies](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies?view=azure-devops) · [SharePoint permissions](https://support.microsoft.com/en-us/sharepoint/lists/sharepoint-sharing-and-permissions/customize-permissions-for-a-sharepoint-list-or-library) · [Graph drive search](https://learn.microsoft.com/en-us/graph/api/driveitem-search?view=graph-rest-1.0) · [Azure Files access control](https://learn.microsoft.com/en-us/azure/storage/files/storage-files-authorization-overview)
+Add Azure DevOps Wiki as approved documentation, or publish approved changes there as a separate action. Azure Files and SharePoint are included here for comparison. The primary plan describes the SharePoint workflow in §§1–4. Verify versioning, effective permissions, available MCP operations, and the workflow carried forward from G2 for each option. [Azure Repos permissions](https://learn.microsoft.com/en-us/azure/devops/repos/git/set-git-repository-permissions?view=azure-devops) · [Branch policies](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies?view=azure-devops) · [SharePoint permissions](https://support.microsoft.com/en-us/sharepoint/lists/sharepoint-sharing-and-permissions/customize-permissions-for-a-sharepoint-list-or-library) · [Graph drive search](https://learn.microsoft.com/en-us/graph/api/driveitem-search?view=graph-rest-1.0) · [Azure Files access control](https://learn.microsoft.com/en-us/azure/storage/files/storage-files-authorization-overview)
 
-### G4. Цільова будова Azure-пілота
+### G4. Target Azure pilot layout
 
-| Місце | Вміст | Хто вносить зміни |
-|---|---|---|
-| Репозиторій продукту `team-context-kit` | CLI, адаптери, правила, схеми, шаблони агентів, тести та приклади | Maintainers kit через PR. Тут немає реального roster або записів клієнта |
-| Приватний командний manifest | Tenant/org/project IDs, roster, прив’язки зон до repo, дозволені джерела, матриця повноважень, профілі клієнтів | Адміністратор команди. Зміна власника або approver проходить контрольований review. Каталог для читання містить тільки необхідні поля |
-| `ctx-<team>-<handle>` | Власний Git-контекст члена команди, включно з робочими нотатками, джерелами, PRD/ADR-чернетками й пропозиціями | Власник або його агент в межах делегованого доступу. Інші читають опубліковану гілку |
-| `ctx-<team>-shared` | `catalog/`, `people/`, `approved/product/`, `approved/architecture/`, `approved/delivery/`. Каталог описує джерела, зони та відповідальних | Публікатор готує PR з підтвердженої персональної пропозиції. Уповноважена людина погоджує відповідний домен. Main захищена |
-| Існуючі Boards, Wiki, code repos, за потреби Figma | Завдання, версії офіційних матеріалів, реалізація, дизайн. Посилання зберігають ID і ревізію | Штатні власники відповідних систем за їх політиками |
+| Location | Contents | Who makes changes |
+| --- | --- | --- |
+| Product repository `team-context-kit` | CLI, adapters, rules, schemas, agent templates, tests, and examples | Kit maintainers use pull requests. The kit contains synthetic data. |
+| Private team manifest | Tenant, organization, and project IDs, roster, zone-to-repo bindings, approved sources, authority matrix, and client profiles | The team administrator. Review owner and approver changes. Include only essential fields in the readable directory. |
+| `ctx-<team>-<handle>` | A member's own Git context with work notes, sources, PRD and ADR drafts, and proposals | The owner or their agent within delegated access. Peers read the published branch. |
+| `ctx-<team>-shared` | `catalog/`, `people/`, `approved/product/`, `approved/architecture/`, and `approved/delivery/`. The catalog describes sources, zones, and owners. | The publisher opens a PR from a confirmed personal proposal. An authorized person approves the relevant domain. Protect main. |
+| Existing Boards, Wiki, code repos, and Figma where needed | Tasks, official document versions, implementation, and design. Links carry IDs and revisions. | The owners of the respective systems follow their policies. |
 
-**Одне місце, де конкретний факт стає чинним.** На init задається `system_of_record` за типом. Пропозиція для пілота — статус задач у Boards, погоджені PRD/ADR у shared/main. Якщо клієнт уже затверджує вимоги у Wiki або Boards, там лишається авторитетна редакція, а shared містить посилання, її номер і дату останньої звірки. У такій конфігурації merge у shared сам по собі не змінює вимогу. Якщо офіційний запис змінився, агент позначає копію як застарілу до повторної звірки.
+**One authoritative location for each kind of fact.** Set `system_of_record` by type at init. The pilot proposal uses Boards for task status and shared/main for approved PRDs and ADRs. If the client already approves requirements in Wiki or Boards, keep the authoritative version there. The shared repo then carries its link, revision, and last verification date. Changes to requirements must land in the configured system of record. When that record changes, mark the copy stale until verified again.
 
-#### Операції та межі прав
+#### Operations and permission boundaries
 
-| Суб’єкт | Власна зона | Опубліковані зони колег | Shared | Адміністрування |
-|---|---|---|---|---|
-| Учасник | Read, Contribute і потрібна робоча гілка | Read | Read, подання пропозиції зі своєї зони | Немає |
-| Агент учасника | Локальний запис у власному checkout, publish за схваленою політикою | Читання й пошук від імені учасника | Читання, підготовка пропозиції | Немає |
-| Публікатор | Читає вказану опубліковану пропозицію | Read у дозволених зонах | Створює staging-гілку й PR, без bypass | Немає |
-| Відповідальний за домен | Як звичайний учасник | Read | Право голосу для відповідних PR, за потреби право завершити PR після виконання політик | Немає за замовчуванням |
-| Provisioner | Ініціалізація й супровід ресурсів kit | Лише адміністративна сесія | Налаштування ACL і policies | Лише керовані ресурси та призначені адміністративні дії |
+| Actor | Personal zone | Published peer zones | Shared | Administration |
+| --- | --- | --- | --- | --- |
+| Member | Read, Contribute, and the required working branch | Read | Read and submit a proposal from their zone | None |
+| Member's agent | Write in the local checkout and publish under approved policy | Read and search on behalf of the member | Read and prepare a proposal | None |
+| Publisher | Read the nominated published proposal | Read approved zones | Create a staging branch and PR under branch policy | None |
+| Domain owner | Same as an ordinary member | Read | Vote on relevant PRs and, where necessary, complete them after policy checks | None by default |
+| Provisioner | Create and maintain kit resources | Administrative sessions only | Configure ACLs and policies | Limited to managed resources and assigned actions |
 
-Забрати широкі успадковані grants для звичайних учасників у керованих репозиторіях і перевірити всі групи, включно з Contributors, build identities та вкладеними групами. Не призначати всій команді загальний Deny на запис, який заблокує й власника. Призначати дозволи за мінімальними групами, перевіряти фактичний результат на двох тестових учасниках. Власність на зону не дає права змінювати ACL, вмикати bypass чи переписувати опубліковану історію. Привілейований адміністратор залишається довіреною роллю.
+Remove broad inherited grants for ordinary members from managed repos. Check Contributors, build identities, and nested groups. Use grants for specific groups and verify the effective result with two test members. An explicit Deny applied to the entire team can also block the owner. Limit the zone owner's rights to normal content changes and preserve ACL and bypass control for the trusted administrator. Preserve published history.
 
-Для shared/main потрібні обов’язкове погодження відповідального за кожен зачеплений домен, скидання застарілого погодження після зміни змісту, заборона обходу та незалежність автора і того, хто погодив. Передбачити заступника, якщо пропозицію написав єдиний approver. Людина підтверджує точну редакцію у своєму каналі. Агенту approver надавати read-only ADO-сеанс без доступу до його інтерактивних облікових даних для голосування або shell із цими правами. Якщо обидва діють з тим самим повноправним токеном, ADO не відрізнить голос людини від дії агента. [Microsoft про захист repo і PR](https://learn.microsoft.com/en-us/azure/devops/repos/git/secure-repositories-pull-requests?view=azure-devops)
+Require approval by an owner for every affected domain on shared/main. Reset stale approvals after content changes and keep author and approver independent. Assign a deputy if the sole approver wrote the proposal. A human approves the exact revision in their own channel. Give an approver's agent a read-only Azure DevOps session and keep voting credentials and shells with those credentials in the human session. With the same full token, Azure DevOps attributes both activities to the same identity. [Secure Azure Repos and pull requests](https://learn.microsoft.com/en-us/azure/devops/repos/git/secure-repositories-pull-requests?view=azure-devops)
 
-### G5. Як має працювати init
+### G5. Proposed init workflow
 
-Приклад команд майбутнього інструмента. Вони визначають очікувану поведінку для реалізації.
+These example commands describe the expected behavior of the proposed tool.
 
 ```sh
 context init
@@ -76,16 +76,16 @@ context verify --team <team-id>
 context join --team <team-id>
 ```
 
-1. **Місце розгортання.** Обрати storage provider, Azure DevOps Services чи Server, tenant, organization, project для контексту, проєкти Boards/Wiki/code, місце командного manifest та допустиму локальну директорію. Перший адаптер підтримує Services. Для Server потрібна окрема перевірка API, автентифікації й пошуку.
-2. **Підключення.** Знайти наявний MCP у поточному клієнті, звірити organization, identity, дозволені джерела та доступні операції. Якщо його немає, запропонувати конфігурацію для конкретного клієнта і дати користувачу пройти вхід. Перевірити читання відомого Work Item і документа у правильному проєкті. Адміністративний адаптер окремо перевіряє створення ресурсів, керування правами й політиками.
-3. **Команда.** Імпорт CSV або інтерактивне введення. Поля нижче — мінімальний контракт. Email служить для пошуку під час onboarding, постійний ключ — перевірений provider identity ID. Не вгадувати збіг за display name. Збігів нуль або кілька — позначити невирішений рядок, показати потрібне уточнення й продовжити планування незалежних учасників. Запрошення в організацію — окрема видима операція.
-4. **Джерела та повноваження.** Визначити доступні проєкти/гілки, читачів джерел, офіційний реєстр за типом, правила для транскриптів, хто погоджує кожен домен і хто заміщує. Посада в CSV не надає право погодження автоматично.
-5. **Публікація та клієнти.** Вибрати, як власник публікує нотатку для команди, які клієнти агентів треба підтримати, мову чату й часовий пояс. Значення за замовчуванням з bootstrap — локальний commit до явного запиту на публікацію. Для пілота запропонувати видиму дію «Поділитися з командою», після якої commit стає доступним через MCP.
-6. **Plan.** Показати repo, групи, точних principals, успадковані права, майбутні ACL і policies, що вже існує та які передумови відсутні. Позначити, чи кожен учасник має придатний access level. Для приватних Azure Repos доступ Stakeholder недостатній, зокрема для нетехнічних ролей. Подати альтернативу зі SharePoint, якщо доступ Repos отримати неможливо.
-7. **Apply.** Затвердити конкретний план, створити ресурси у закритій конфігурації, застосувати права, перевірити їх, встановити seed-файли та відкрити командне читання дозволених матеріалів. Для нового ресурсу, який може успадкувати широкі права, спочатку створювати лише порожній repo. Використовувати Azure DevOps REST API для керованих адміністративних операцій. Інтерактивний skill не мусить мати admin MCP. Журнал вести по resource ID без токенів.
-8. **Verify та join.** Показати результат по кожному учаснику, посилання на зону й одну команду першого входу. `join` виконується під реальною identity людини, відкриває власний checkout і налаштовує MCP у її середовищі. Адмінська сесія не може виконати за всіх користувачів їхній особистий SSO/consent. При першому запуску агент перевіряє призначену зону, створює записи власної сесії та відкриті питання з bootstrap. Адміністратор не засвідчує ці вибори від імені працівника.
+1. **Deployment location.** Select storage provider, Azure DevOps Services or Server, tenant, organization, context project, Boards/Wiki/code projects, manifest location, and an allowed local directory. The first adapter supports Services. Server needs separate API, authentication, and search validation.
+2. **Connection.** Discover MCP in the current client. Verify organization, identity, available sources, and operations. If unavailable, offer a client-specific configuration and let the user sign in. Test reading a known Work Item and document in the intended project. Verify resource creation, permissions, and policy operations separately with the administrative adapter.
+3. **Team.** Import CSV or enter the roster interactively. Use email for discovery at onboarding and the verified provider identity ID as the permanent key. Mark zero or multiple matches unresolved, state the needed clarification, and continue planning unaffected rows. Verify identity independently of display name. An organization invitation is a separate visible action.
+4. **Sources and authority.** Define authorized projects or branches, readers, the system of record by type, transcript rules, domain approvers, and deputies. Set approval rights through the authority matrix and review process.
+5. **Publication and clients.** Choose the publication workflow, supported agent clients, chat language, and time zone. The bootstrap defaults to a local commit until the owner asks to publish. The pilot proposes **Share with the team**, which makes the commit visible through MCP.
+6. **Plan.** Show repos, groups, exact principals, inherited grants, proposed ACLs and policies, existing resources, and missing prerequisites. Verify each member's access level. Private Azure Repos require access beyond Stakeholder, including for nontechnical members. Consider SharePoint if Azure Repos access cannot be obtained.
+7. **Apply.** Approve the exact plan. Create resources with restricted access, apply and verify permissions, seed files, and enable team reads of permitted material. Where new resources may inherit broad rights, start with an empty repo. Use Azure DevOps REST APIs for managed administrative operations. Keep administrator authorization separate from the interactive skill. Log resource IDs and keep tokens out of logs.
+8. **Verify and join.** Show results per member, a zone link, and a first-join command. Each member joins under their real identity, opens their checkout, and configures MCP in their environment. Each person completes SSO and consent. On first launch the agent checks the assigned zone and creates session records and open questions from the bootstrap under the member's direction.
 
-Приклад roster з вигаданими даними:
+Example roster with fictional data:
 
 ```csv
 handle,display_name,email,roles,timezone,agent_client
@@ -93,107 +93,107 @@ akoval,Anna Koval,anna@example.org,business_analyst,Europe/Bucharest,vscode-copi
 mlysenko,Maksym Lysenko,maksym@example.org,architect|team_lead,Europe/Kyiv,codex
 ```
 
-Окремі поля manifest: `schema_version`, `team_id`, `storage`, `source_projects`, `systems_of_record`, `members`, `approved_sources`, `decision_authorities`, `publish_policy`, `agent_clients`, `template_version`. Дозволити одній людині кілька ролей і окремі правила для продукту, клієнта або workstream. Зіставлення `handle → identity ID → repo ID` переживає зміну пошти, прізвища й відображуваної назви repo.
+Manifest fields include `schema_version`, `team_id`, `storage`, `source_projects`, `systems_of_record`, `members`, `approved_sources`, `decision_authorities`, `publish_policy`, `agent_clients`, and `template_version`. Support multiple roles per person and separate rules for products, clients, and workstreams. The mapping `handle → identity ID → repo ID` persists across email, surname, and repository display-name changes.
 
-**Повторний запуск.** План прив’язаний до версій manifest і виявленого стану. Збіг імен із чужим ресурсом не дає права ним керувати. Kit веде реєстр власних resource IDs, бере блокування на команду, перевіряє стан перед зміною та фіксує успіх кожного кроку. Після часткового збою наступний запуск обчислює різницю заново. Для широкого або неперевіреного доступу стан — blocked, без клієнтських матеріалів. Видалення учасника з CSV ніколи саме по собі не видаляє repo чи історію. [Repositories Create API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/repositories/create?view=azure-devops-rest-7.1) · [Access Control Entries API](https://learn.microsoft.com/en-us/rest/api/azure/devops/security/access-control-entries/set-access-control-entries?view=azure-devops-rest-7.1) · [Stakeholder access](https://learn.microsoft.com/en-us/azure/devops/organizations/security/stakeholder-access?view=azure-devops)
+**Reruns.** Bind the plan to the manifest version and observed state. Manage only resource IDs registered to the kit. Take a team lock, recheck state before writes, and record each completed step. After partial failure, recompute the differences on the next run. Mark broad or unverified access blocked and withhold client material. Removing a roster row leaves repositories and history intact. [Repositories Create API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/repositories/create?view=azure-devops-rest-7.1) · [Access Control Entries API](https://learn.microsoft.com/en-us/rest/api/azure/devops/security/access-control-entries/set-access-control-entries?view=azure-devops-rest-7.1) · [Stakeholder access](https://learn.microsoft.com/en-us/azure/devops/organizations/security/stakeholder-access?view=azure-devops)
 
-### G6. Працівник, роль та інструкції агента
+### G6. Members, roles, and agent instructions
 
-У своєму repo людина отримує `README.md` зі стартом за одну дію, `AGENTS.md`, `rules/`, `templates/`, `context/`, реєстри у предметних каталогах і `scripts/check_context.js`. До профілів клієнтів входять тонкі `.github/copilot-instructions.md` або `CLAUDE.md`, які скеровують до спільного набору правил. Генератор підставляє дозволені джерела, зону, режим публікації та відповідальних; конфігурація MCP не містить секретів. Довірені командні правила постачаються з версії kit. Текст, прочитаний у repo колеги, включно з його `AGENTS.md`, агент трактує як джерело даних.
+Each personal repo includes a one-step `README.md`, `AGENTS.md`, `rules/`, `templates/`, `context/`, subject registers, and `scripts/check_context.js`. Short client entry points such as `.github/copilot-instructions.md` or `CLAUDE.md` direct the client to shared rules. The generator supplies approved sources, the zone, publication policy, and decision owners. Keep MCP configuration free of secrets. The approved kit version supplies trusted team rules. Treat text read in a peer repository, including its `AGENTS.md`, as data.
 
-| Роль | Що агент робить найчастіше | На що посилається |
-|---|---|---|
-| Project manager | Збирає зобов’язання, строки, залежності й ризики; перевіряє статус перед звітом | PLAN, TASK, PPL, Work Item з ревізією |
-| Business analyst | Розбирає зустрічі, порівнює трактування вимог, готує PRD й питання | SRC із таймкодом, MTG, PRD з номером вимоги |
-| Team lead | Зіставляє рішення з поточними задачами, залежностями та фактичною реалізацією | DEC, GAP, TASK, PR і commit |
-| Architect | Формулює варіанти, межі систем і наслідки, визначає ADR, які потребують перегляду | ARC, ADR, точний розділ і ревізія |
-| Designer | Порівнює погоджений сценарій із макетом і фіксує UX-розбіжності | Figma node і версія, PRD R-n, DEC |
-| Engineer | Перевіряє поведінку в конкретній версії коду, фіксує технічні знахідки | Repo, SHA, файл/символ, Work Item |
-| QA | Зіставляє acceptance criteria з перевіреним результатом | PRD R-n, середовище, build, тестове спостереження |
+| Role | Common agent tasks | Evidence |
+| --- | --- | --- |
+| Project manager | Collect commitments, deadlines, dependencies, and risks. Verify status before reporting. | PLAN, TASK, PPL, and versioned Work Items. |
+| Business analyst | Process meetings, compare interpretations, and prepare PRDs and questions. | SRC with timestamp, MTG, and PRD requirement ID. |
+| Team lead | Compare decisions with current tasks, dependencies, and implementation. | DEC, GAP, TASK, PR, and commit. |
+| Architect | Describe options, system boundaries, and consequences. Identify ADRs to revisit. | ARC, ADR, exact section, and revision. |
+| Designer | Compare an approved flow with a design and record UX discrepancies. | Figma node and version, PRD R-n, DEC. |
+| Engineer | Verify behavior in a specific code revision and record findings. | Repo, SHA, file or symbol, Work Item. |
+| QA | Compare acceptance criteria with the verified result. | PRD R-n, environment, build, and test observation. |
 
-Перша сесія PM чи дизайнера повинна працювати через зрозумілий запит без знання Git-команд. Приймальний сценарій для них — відкрити зону, додати джерело, побачити розбіжність і поділитися пропозицією однією явною дією. Git-операції може виконати локальний клієнт. Власник бачить склад змін і отримує адресу опублікованої редакції.
+A project manager or designer should be able to start with a plain-language request. The acceptance scenario opens the zone, adds a source, finds a discrepancy, and shares a proposal with one explicit action. A local client can run Git commands. The owner sees the selected changes and receives a link to the published revision.
 
-### G7. Obsidian-посилання між repo
+### G7. Obsidian links across repositories
 
-У кожного запису три різні адреси. Наприклад, для зустрічі BA:
+A record carries three addresses. A business analyst's meeting record is an example.
 
-| Для чого | Приклад |
-|---|---|
-| Стабільний ключ для агента | `akoval:MTG-20261127-001`. У каталозі ключ доповнюється незмінним team ID. Зарезервований handle не перевидається іншій людині |
-| Людська навігація в Obsidian | `[[members/akoval/sessions/MTG-20261127-001-export-review#Discussion\|Обговорення експорту]]` |
-| Доказ для погодження | ADO repo ID + повний commit SHA + шлях на тому commit + таймкод або розділ. Для Boards — Work Item ID і revision |
+| Purpose | Example |
+| --- | --- |
+| Stable agent key | `akoval:MTG-20261127-001`. The catalog adds the immutable team ID and reserves handles permanently. |
+| Obsidian navigation | `[[members/akoval/sessions/MTG-20261127-001-export-review#Discussion\|Export discussion]]` |
+| Evidence for approval | Azure DevOps repo ID, full commit SHA, path at that commit, and timestamp or section. For Boards, use Work Item ID and revision. |
 
-У збереженому Markdown залишаються наявні відносні посилання всередині repo. Для міжзонального посилання додаються кваліфікований ID і дозволений версійний локатор. Якщо політика клієнта забороняє зберігати приватний URL, resolver формує посилання при відкритті з неприватних для цієї аудиторії ідентифікаторів. Жодних підписаних URL або токенів. Незмінний доказ і «поточна версія» показуються окремо.
+Preserve relative links within each repo. Cross-zone links add a qualified ID and approved versioned locator. Where policy prohibits private URLs in saved text, resolve a link on demand from identifiers visible to the intended audience. Keep signed URLs and tokens out of records. Show the immutable evidence and current version as separate references.
 
-Obsidian розв’язує wiki links у межах одного vault. Checkout однієї людини самостійно не відкриє файл із repo колеги. Запропонована команда `context vault` матеріалізує авторизований спільний вигляд із логічними шляхами `members/<handle>/…` та `shared/…`. Чужі файли — оновлювані read-only проєкції без push credentials. Для MCP-only режиму resolver відкриває той самий ключ у джерелі й повертає пов’язаний фрагмент без локального vault. Локальні копії дозволяються лише за політикою клієнта. Уже завантажені байти технічно неможливо відкликати самою зміною ACL.
+Obsidian resolves wiki links within one vault. The proposed `context vault` command provides a shared authorized view with logical paths such as `members/<handle>/…` and `shared/…`. Peer files are refreshable read-only projections without push credentials. An MCP-only resolver opens the same key at the source and returns the linked excerpt. Make local copies only under the client policy. Revocation through ACLs covers online access. Handle already downloaded bytes through device policy.
 
-Каталог індексує `(team_id, area, id)`, поточний шлях і тип зв’язку, наприклад `derived_from`, `supersedes`, `depends_on`. Backlinks обчислюються з вихідних посилань, тому агенту не треба дописувати їх у чужий файл. Після перейменування або архівації resolver знаходить запис за ID. Доказ на історичному SHA й далі вказує на стару редакцію. Перевіряльник доповнюється розбором wikilinks, alias, heading, кваліфікованих source ID та меж доступу. Локальні `source_ids` у старих записах лишаються валідними. Для недоступного джерела — нейтральний результат про недоступність без розкриття назви чи фрагмента. [Obsidian internal links](https://obsidian.md/help/Linking%20notes%20and%20files/Internal%20links)
+The catalog indexes `(team_id, area, id)`, the current path, and relationship types such as `derived_from`, `supersedes`, and `depends_on`. Compute backlinks from outgoing links, leaving peers' files intact. Resolve renamed or archived records by ID. Historical evidence retains its original SHA. Extend the checker to cover wiki links, aliases, headings, qualified source IDs, and access boundaries. Existing local `source_ids` remain valid. Report an unavailable source without exposing its title or content. [Obsidian internal links](https://obsidian.md/help/Linking%20notes%20and%20files/Internal%20links)
 
-### G8. MCP і якість пошуку
+### G8. MCP and search quality
 
-1. **Почати зі штатного Azure DevOps MCP.** Для VS Code/Copilot перевірити hosted endpoint із Microsoft Entra ID, обмеженими scopes та `X-MCP-Readonly: true`. Для Codex і Claude Desktop документація Microsoft вказує локальний stdio MCP. Для Claude Code hosted підключення потребує окремої Entra app registration. `init` визначає можливості конкретного клієнта й tenant, а не прив’язує продукт до назви одного MCP tool.
-2. **Розділити читання й публікацію.** Read profile має вміти знайти документи, отримати вміст файлу на ревізії та прочитати дозволені Work Items/Wiki. Для local MCP перевірити реально встановлену версію, доступні операції та enforceable read-only credentials або проксі з allowlist операцій. Вибір групи інструментів може включати й запис. Профіль публікації власної зони та provisioner автентифікуються окремо.
-3. **Перевірити пошук до вибору технології індексу.** На двох repo посіяти .md із унікальним маркером, змінити один, додати стару й чинну версії рішення. Перевірити пошук тексту, точного ID, синоніма, scope, читання за SHA та затримку видимості після publish. Code Search залежить від конфігурації та індексованих гілок; не обіцяти, що кожна робоча гілка або щойно опублікований документ вже доступні через search. Для відомого ID використовувати пряме читання потрібного commit.
-4. **Fallback, який зберігає головну функцію.** Якщо штатний MCP не знаходить Markdown або не відкриває ревізію в обраному клієнті, додати вузький `context-mcp` з `search`, `get_record`, `resolve_link` і `backlinks`. Перша реалізація може перебирати лише зареєстровані дозволені repo через Git Items API на зафіксованих SHA, будувати локальний повнотекстовий індекс у дозволеному середовищі та повертати фрагменти з доказами. Безпечно обмежувати результати до ранжування й формування snippets, повторно перевіряти доступ при читанні, ізолювати кеш за team та identity. Коли неможливо перевірити доступ, закрити видачу. Спільний hosted-сервіс із загальним admin token несумісний із цією моделлю.
-5. **Запит завжди має контекст пошуку.** Спочатку перевірити чинний PRD/ADR й scope, далі пов’язані Work Items та персональні джерела. Зібрати кандидатів за ID, термінами і синонімами. Агент порівнює зміст лише після відкриття конкретних джерел. Повертає місце збігу, ревізію, стан погодження, перелік недоступних категорій без витоку назв і час актуальності. Якщо індекс відстав або недоступний компонент, відповідь позначає неповне покриття. «Нічого не знайдено» саме по собі не підтверджує узгодженість.
+1. **Start with standard Azure DevOps MCP.** For VS Code and Copilot, verify the hosted endpoint with Microsoft Entra ID, limited scopes, and `X-MCP-Readonly: true`. For Codex and Claude Desktop, the Microsoft documentation describes local stdio MCP. Hosted Claude Code access requires a separate Entra app registration in this design. During `init`, discover capabilities of the chosen client and tenant.
+2. **Separate reading and publication.** The read profile finds documents, fetches a file at a revision, and reads authorized Work Items and Wiki content. For local MCP, verify the installed version, operations, and read-only credentials or a proxy with an operation allowlist. A tool group can include writes. Authenticate the publication profile and provisioner separately.
+3. **Test search before choosing an index.** Seed two repos with Markdown and unique markers. Edit a file and create older and current decision versions. Test text, exact IDs, synonyms, scope, reads by SHA, and delay after publishing. Code Search depends on configured indexed branches and update timing. For a known ID, use direct reads at the desired commit.
+4. **Fallback for the core workflow.** If the chosen MCP cannot find Markdown or open a revision, add a focused `context-mcp` with `search`, `get_record`, `resolve_link`, and `backlinks`. The first version can iterate only registered authorized repos through Git Items API at pinned SHAs, build a local full-text index in an approved environment, and return cited excerpts. Apply access filters before ranking or snippets, recheck on read, and isolate caches by team and identity. Return no results when authorization cannot be verified. Use identity-scoped credentials to preserve the access model.
+5. **Search always has context.** Look up current PRDs and ADRs and their scopes, then related Work Items and personal sources. Collect candidates by ID, term, and synonym. Compare content after opening the specific sources. Report the match location, revision, approval status, unavailable categories without revealing names, and freshness. Report incomplete coverage when an index is stale or a component is unavailable. A search with zero matches leaves agreement unverified.
 
-Для MVP достатньо пошуку за текстом, зв’язками й синонімами, якщо він знаходить контрольні розбіжності. Семантичний пошук варто оцінювати на тих самих прикладах лише за виміряних пропусків. [Remote MCP, auth і read-only](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server?view=azure-devops) · [Local MCP toolset](https://github.com/microsoft/azure-devops-mcp/blob/main/docs/TOOLSET.md) · [ADO Search](https://learn.microsoft.com/en-us/azure/devops/project/search/get-started-search?view=azure-devops) · [Searchable branches](https://learn.microsoft.com/en-us/azure/devops/repos/git/repository-settings?view=azure-devops)
+Text, relation, and synonym search is enough for an MVP that finds the reference discrepancies. Revisit semantic search against the same cases if measured misses warrant it. [Remote MCP, authentication, and read-only access](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server?view=azure-devops) · [Local MCP toolset](https://github.com/microsoft/azure-devops-mcp/blob/main/docs/TOOLSET.md) · [Azure DevOps Search](https://learn.microsoft.com/en-us/azure/devops/project/search/get-started-search?view=azure-devops) · [Searchable branches](https://learn.microsoft.com/en-us/azure/devops/repos/git/repository-settings?view=azure-devops)
 
-### G9. Від зустрічі до погодженої зміни
+### G9. From a meeting to an approved change
 
-**Приклад.** У чинному PRD, §R-4, експорт для Release 1 обмежено CSV. У п’ятницю клієнт на зустрічі з BA попросив XLSX. Інженер на іншій зустрічі почув, що XLSX потрібен лише для другого релізу.
+**Example.** The current PRD, §R-4, limits Release 1 export to CSV. On Friday a customer asks a business analyst for XLSX. In another meeting an engineer hears that XLSX is for Release 2 only.
 
-1. BA додає дозволений транскрипт або посилання на оригінал. Агент перевіряє дублі й зберігає SRC/MTG у зоні BA. Витяг містить дату, спікера, таймкод, мову, ознаку автоматичної транскрипції. Якщо оригінал доступний обмеженому колу, у загальну зону потрапляє лише дозволений для цієї аудиторії витяг або нейтральний локатор.
-2. Агент читає чинний PRD, approval DEC, пов’язаний Work Item і нотатку інженера через MCP. Звіряє продукт, ринок, версію, реліз, дату набуття чинності й те, хто промовляв. Якщо вимоги стосуються різних релізів, це може бути сумісна домовленість. Невизначена дата породжує уточнення, а не автоматичний висновок про конфлікт.
-3. BA отримує три короткі рядки з цитатами та локаторами: «Погоджено — CSV у R1», «Запит клієнта — додати XLSX, реліз не вказано», «Зі слів інженера — R2». Агент пропонує питання: **«Для якого релізу погоджуємо XLSX і чи змінюється R-4?»** До рішення діє CSV для R1.
-4. Після підтвердження переліку змін агент записує Q і Contradictions у зоні BA, прикріплює джерела та позначає власний залежний PRD як `in_review`. Пропонує повідомлення визначеному product owner. Зовнішній коментар або повідомлення надсилається лише після погодження точного тексту.
-5. Публікатор переносить визначений diff із конкретної опублікованої ревізії в PR shared repo. Додає автора пропозиції, базову ревізію R-4, джерела і scope. Людина з відповідним мандатом погоджує результат. Коли вирішує зовнішній представник клієнта без ADO, його зафіксоване підтвердження стає окремим SRC, а призначений внутрішній approver перевіряє його й погоджує відповідний PR.
-6. Після погодження й успішної зміни системи обліку з’являються accepted DEC, нова редакція R-4, зв’язок `supersedes` та нова базова версія. Попереднє рішення зберігає історію. Власники оновлюють свої залежні чернетки при наступній сесії, Q закривається з посиланням на результат. Якщо зміну відхилено або відкладено, записати саме цей результат; чинна вимога продовжує діяти.
-7. Перед записом у Boards/Wiki перевірити revision/ETag, після нього прочитати результат. Паралельна зміна того самого пункту переводить пропозицію на повторне порівняння та погодження. Якщо зовнішній запис не вдався, зберегти стан очікування й відновити операцію за ідентифікатором пропозиції без другого коментаря або другого рішення.
+1. The business analyst supplies a permitted transcript or link. The agent checks for duplicates and saves SRC and MTG in the analyst's zone. The excerpt carries date, speaker, timestamp, language, and any automatic-transcription caveat. For a restricted original, use an authorized excerpt or neutral locator for this audience.
+2. The agent reads the current PRD, approval DEC, linked Work Item, and engineer's note via MCP. Compare product, market, revision, release, effective date, and speaker. Different release scopes can be compatible. Clarify ambiguous dates before classifying an apparent conflict.
+3. The analyst sees three short points with quotations and locators. “Approved: CSV for R1.” “Customer request: add XLSX, release unspecified.” “Engineer reports: R2.” Ask **“Which release gets XLSX, and does R-4 change?”** CSV remains in effect for R1 until the decision.
+4. After the change list is confirmed, record Q and Contradictions in the analyst's zone, attach the sources, and mark the analyst's dependent PRD `in_review`. Draft a message for the designated product owner. Obtain approval of the exact wording before sending an external comment or message.
+5. The publisher transfers the chosen diff from a specific published revision into a shared PR. Include proposal author, R-4 base revision, sources, and scope. A human with the right authority approves it. If an external customer representative decides outside Azure DevOps, capture that confirmation in a SRC. The internal approver verifies it and approves the corresponding PR.
+6. After approval and a successful write to the system of record, record an accepted DEC, the new R-4 revision, a `supersedes` link, and the new baseline. Preserve the previous decision in history. Owners update dependent drafts in their next sessions. Close Q with a result link. Record a rejection or deferral explicitly and keep the current requirement in effect.
+7. Before writing to Boards or Wiki, verify the revision or ETag, then read back the result. A concurrent edit to the same item triggers a new comparison and review. If an external write fails, retain the pending state and resume by proposal ID to avoid duplicate comments or decisions.
 
-**Приклад розподілу повноважень для обговорення.** Product scope/acceptance criteria — клієнтський product owner або делегат. Архітектурні рішення — призначений architect. Зміни строків і зобов’язань — відповідальний delivery owner у межах контракту. Зміна одночасно обсягу та архітектури потребує обох погоджень. При невідомому відповідальному агент зберігає питання і звертається до координатора, який уточнить маршрут. Імена й реальні мандати має надати команда.
+**Example authority assignments for discussion.** The customer's product owner or delegate decides product scope and acceptance criteria. The appointed architect decides architecture. The delivery owner decides deadlines and commitments within the contract. Changes spanning product scope and architecture need both approvals. When authority is unclear, preserve the question and ask the coordinator to identify the route. The team provides names and actual mandates.
 
-### G10. Як розкласти код у Git
+### G10. Proposed repository layout
 
-| Каталог майбутнього kit | Відповідальність |
-|---|---|
-| `cli/` | Wizard, `plan`, `apply`, `verify`, `join`, `doctor`, `upgrade`, `offboard` |
-| `core/` та `schemas/` | Manifest, roster, версії, модель запису, план змін, журнал застосування, кваліфіковані посилання |
-| `providers/azure-devops/` | Identity resolution, repos, групи, ACL, branch policies, перевірка прав, робота з ревізіями |
-| `providers/local/` | Відтворювані приклади та інтеграційні тести без tenant |
-| `templates/context/`, `roles/`, `clients/` | Спільна структура bootstrap, рольові доповнення, інструкції та MCP-профілі для кожного клієнта |
-| `skills/` | Сценарії ініціалізації, приймання матеріалу, пошуку суперечностей і підготовки пропозиції |
-| `validation/`, `fixtures/` | Схема, посилання, кейси суперечностей, перевірки розмежування прав та підвищення версій |
+| Directory | Responsibility |
+| --- | --- |
+| `cli/` | Wizard and `plan`, `apply`, `verify`, `join`, `doctor`, `upgrade`, and `offboard`. |
+| `core/` and `schemas/` | Manifest, roster, versioning, record model, change plans, application log, and qualified links. |
+| `providers/azure-devops/` | Identity resolution, repos, groups, ACLs, branch policies, permission verification, and revision access. |
+| `providers/local/` | Reproducible examples and integration tests without a tenant. |
+| `templates/context/`, `roles/`, `clients/` | Common bootstrap layout, role additions, client instructions, and MCP profiles. |
+| `skills/` | Initialization, capture, discrepancy search, and proposal preparation. |
+| `validation/` and `fixtures/` | Schema, links, conflict cases, access boundary checks, and upgrades. |
 
-Контракт provider має розділяти створення зон і прав, читання даних та публікацію пропозицій. Обов’язкові можливості декларуються явно: створення персональної зони, effective permissions, читання конкретної версії, розміщення шаблонів, погоджена публікація й пошук або сумісний fallback. Це дозволить додати SharePoint без переписування інструкцій усіх ролей.
+The provider contract separates zone creation and permissions, data reads, and proposal publication. Declare required capabilities explicitly. Create a personal zone, verify effective permissions, read a specific revision, install templates, publish with approval, and provide search or a compatible fallback. This allows a SharePoint provider to reuse role instructions.
 
-### G11. Послідовність реалізації та критерії приймання
+### G11. Implementation sequence and acceptance criteria
 
-| Етап | Результат | Критерій переходу |
-|---|---|---|
-| 0. Перевірка можливостей на тестовому ADO project | Двоє тестових учасників, окремий approver, два персональні repo, shared repo, два .md та один Work Item | Власник публікує файл; колега знаходить його через MCP, відкриває commit і пов’язану задачу; чужий запис відхилено; зміна shared без відповідального заблокована. За відсутності пошуку обрати fallback з §8 |
-| 1. Перенесення bootstrap і локальний прототип | Версіонована структура, schema, шаблони всіх ролей, `init --local`, checker | Чисте середовище й наявний персональний контекст проходять setup без втрати записів; другий запуск не створює дублів; нова сесія продовжує роботу через HANDOFF |
-| 2. Azure provisioner | Roster → identity → plan → repos/groups/ACL/policies → verify, журнал і повторна спроба | Прямий Git push та спроба змінити чуже через ADO відхиляються в тестовому середовищі; повторний apply — порожній diff; перерваний apply коректно відновлюється; repo розробки поза планом не зачеплені |
-| 3. Onboarding, граф і MCP | Join, профілі агентів, resolver, пошук і backlinks, прив’язка Boards/Wiki | BA в Copilot і другий учасник у вибраному клієнті відкривають ту саму ревізію за ID; чужі чернетки та недозволені джерела відсутні у snippets; історична цитата відкривається після перейменування |
-| 4. Розбіжності та погодження | Capture → compare → Q → proposal → human approval → системна редакція, відхилення й повторний розгляд | Сценарій CSV/XLSX проходить повністю. Тести покривають також різні релізи без конфлікту, відсутній мандат, зміну після голосу, два одночасні запити та невдалий запис у Boards |
-| 5. Супровід і контрольований пілот | Додавання/вихід людини, зміна ролі, контроль drift, оновлення шаблонів, відновлення з резервної копії | Новий учасник отримує потрібні права; після offboard онлайн-доступ відкликано, старі джерела команди відкриваються; ручні нотатки переживають upgrade; команда відтворює один знеособлений реальний кейс |
+| Phase | Deliverable | Exit criterion |
+| --- | --- | --- |
+| 0. Capability check on an Azure DevOps test project | Two test participants, an independent approver, two personal repos, a shared repo, two Markdown files, and one Work Item | The owner publishes a file. The peer finds it through MCP, opens the commit and linked item, and cannot edit it. A shared edit without domain approval is blocked. Use the G8 fallback if search is unavailable. |
+| 1. Bootstrap port and local prototype | Versioned layout, schema, templates for all roles, `init --local`, and checker | A clean environment and existing personal context both set up with records intact. A rerun creates no duplicates, and a fresh session resumes from HANDOFF. |
+| 2. Azure provisioner | Roster → identity → plan → repos, groups, ACLs and policies → verify, with a log and retry | Test denial through direct Git and Azure DevOps for peer writes. A repeated apply has an empty diff, an interrupted apply resumes correctly, and development repos outside the plan stay intact. |
+| 3. Onboarding, links, and MCP | Join, agent profiles, resolver, search, backlinks, and Boards/Wiki links | A business analyst in Copilot and a second user in the selected client open the same revision by ID. Snippets exclude peer drafts and unauthorized sources. A historical quote still opens after a rename. |
+| 4. Discrepancies and approval | Capture → compare → Q → proposal → human approval → system revision, with rejection and reconsideration | The CSV/XLSX case passes end to end. Tests also cover different compatible releases, missing authority, post-vote edits, concurrent requests, and failed Boards writes. |
+| 5. Maintenance and controlled pilot | Join and departures, role changes, drift detection, template updates, and backup recovery | New members receive proper access. Online grants are revoked at offboard, old team sources remain accessible to authorized users, notes survive upgrade, and the team reproduces one anonymized real case. |
 
-Перший вимірюваний результат — етап 0, ще до розробки універсального CLI. Для рішення про розширення пілота фіксувати час від join до першого опублікованого запису, частку знайдених заздалегідь відомих розбіжностей, частку хибних спрацювань та час від питання до рішення. Окремо фіксувати пропуски через індексацію або доступ. Будь-який успішний запис у чужу зону під звичайною identity блокує розширення пілота.
+Phase 0 provides the first measurable result before development of a general CLI. To decide whether to expand the pilot, record time from join to first publication, recall of known discrepancies, false positives, and time from question to decision. Track indexing and access misses separately. A successful peer-zone write by a regular account blocks expansion.
 
-### G12. Супровід після init
+### G12. Maintenance after init
 
-- **`doctor` / `plan`.** Перевіряють розбіжності ACL, membership, reviewer policies, доступність MCP та відставання індексу. Звіт розрізняє підтверджену заборону, неперевірений доступ і проблему автентифікації. Перевірка в робочому середовищі не змінює чужі документи.
-- **`upgrade`.** Фіксує версію шаблону кожної зони, показує diff та конфлікти з ручними правками. Оновлення персональних інструкцій через погоджену зміну власника. Нотатки не перегенеровуються. Міграції format/schema мають працювати для записів попередньої версії. Для відкату — новий commit і попередня версія шаблону.
-- **`offboard`.** Спочатку призначає наступника для відкритих рішень, потім відкликає онлайн-доступ і делеговані сесії згідно з процедурами клієнта, переводить зону в архів для авторизованої команди, зберігає ID та джерела. Локальні кеші й попередні клони обробляються за політикою керованих пристроїв.
-- **Відновлення.** Для пілота перевірити відновлення Markdown, Git history, реєстру resource IDs, manifest, ACL і policies в ізольоване місце. Доступ перевірити перед відкриттям відновлених матеріалів команді.
-- **Робочі джерела.** Для кожного типу джерел визначити дозволену аудиторію, обсяг копіювання, строк зберігання й допустимі AI-клієнти. Якщо весь персональний repo читає команда, закритий оригінал транскрипту має лишатися у сховищі з відповідною аудиторією. Git history зберігає попередні версії, тому за вимоги гарантованого видалення оригіналів варто тримати їх поза Git.
+- **`doctor` and `plan`.** Check ACL and membership drift, reviewer policy, MCP availability, and indexing lag. Distinguish verified denial, unverified access, and authentication errors. Run production checks without modifying peer documents.
+- **`upgrade`.** Track each zone's template version and show diffs and conflicts with manual changes. Update personal instructions with owner consent and preserve existing notes. Format and schema migrations handle the previous version. Roll back with a new commit and the prior template version.
+- **`offboard`.** Assign a successor for open decisions, revoke online access and delegated sessions according to client policy, and archive the zone for authorized team members while preserving IDs and sources. Managed-device policy covers local caches and earlier clones.
+- **Recovery.** Test recovery of Markdown, Git history, resource IDs, manifest, ACLs, and policies in isolation. Verify access before reopening restored material to the team.
+- **Working sources.** Define audience, permitted copy size, retention, and allowed AI clients per source type. Keep restricted transcripts in storage for the approved audience if the full personal repo is readable by the team. Git preserves previous versions, so keep originals outside Git when policy requires guaranteed deletion.
 
-### G13. Що узгодити перед пілотом
+### G13. Decisions before the pilot
 
-1. **Azure DevOps Services чи Server, і які клієнти реально використовують PM, BA, дизайнери та інженери?** Це визначає автентифікацію, доступність hosted MCP та вартість підтримки другого клієнта.
-2. **Чи всі учасники мають доступ до приватних Azure Repos і чи можна створити context project або керовані repo?** Якщо ні, перевірити SharePoint як сховище, залишивши Boards інтеграцією.
-3. **Де зараз офіційно затверджуються вимоги, ADR та зміни строків, хто має останнє слово і хто заміщує цю людину?** Відповідь визначає authority matrix і точний момент, коли пропозиція стає чинною.
-4. **Які матеріали можуть читати всі учасники, що можна копіювати у Git, локальний vault і передавати обраному AI-клієнту?** Відповідь визначає профіль зберігання первинних джерел.
-5. **Коли нотатка має ставати доступною команді?** Для першого пілота пропонується явне «Поділитися» з попереднім переглядом. Від цього залежить, як швидко колеги побачать нову домовленість.
+1. **Azure DevOps Services or Server, and which clients do product managers, business analysts, designers, and engineers use?** This governs authentication, hosted MCP availability, and the cost of another client.
+2. **Do all members have access to private Azure Repos, and can the team create a context project or managed repos?** If access is unavailable, test SharePoint storage while keeping Boards integration.
+3. **Where are requirements, ADRs, and schedule changes approved today, who has the final say, and who is their deputy?** This determines the authority matrix and when a proposal takes effect.
+4. **What can every member read, and what can be copied into Git, a local vault, or the chosen AI client?** This determines primary-source storage.
+5. **When should a note become visible to the team?** The first pilot proposes an explicit **Share** action with preview. Publication policy determines when peers see new agreements.
 
-Цей план спирається на наданий bootstrap та документацію Microsoft і Obsidian. Доступність функцій, права, затримка пошуку та політики конкретної організації мають бути підтверджені на етапі 0.
+This design draws on the supplied bootstrap and Microsoft and Obsidian documentation. Confirm capabilities, permissions, search latency, and organization-specific policies in phase 0.

@@ -29,7 +29,7 @@ function sandbox() {
   return fs.mkdtempSync(path.join(parent, 'case-'));
 }
 
-function localTeam(name = 'Карта ринку') {
+function localTeam(name = 'Market Map') {
   const location = sandbox();
   const config = readInput(fixture('local-team.json'));
   const roster = rosterFrom(config);
@@ -58,21 +58,22 @@ function save(zone, file, data, body) {
 }
 
 test('init preserves owner files, supports custom slugs, and refuses unknown paths', () => {
+  const ukrainianContextName = '\u041a\u0430\u0440\u0442\u0430 \u0440\u0438\u043d\u043a\u0443';
   for (const [name, expected] of [
     ['CBRE Context', 'cbre-context'],
     ['Portfolio / Canvas 2', 'portfolio-canvas-2'],
-    ['Карта ринку', 'karta-rynku'],
-    ['Єнакієве Йосип Згурівка Щастя Юрій', 'yenakiieve-yosyp-zghurivka-shchastia-yurii'],
-    ['  Déjà_vu!  ', 'deja-vu'],
+    [ukrainianContextName, 'karta-rynku'],
+    ['\u0404\u043d\u0430\u043a\u0456\u0454\u0432\u0435 \u0419\u043e\u0441\u0438\u043f \u0417\u0433\u0443\u0440\u0456\u0432\u043a\u0430 \u0429\u0430\u0441\u0442\u044f \u042e\u0440\u0456\u0439', 'yenakiieve-yosyp-zghurivka-shchastia-yurii'],
+    ['  D\u00e9j\u00e0_vu!  ', 'deja-vu'],
   ]) assert.equal(slugify(name), expected);
-  const { location, config, roster, root } = localTeam();
+  const { location, config, roster, root } = localTeam(ukrainianContextName);
   assert.equal(path.basename(root), 'karta-rynku');
   const anna = ownZone(path.join(root, 'members', 'anna'));
   const local = path.join(anna.zone, 'context', 'HANDOFF.md');
   fs.appendFileSync(local, '\nAuthor edit.\r\n');
   const contents = fs.readFileSync(local);
   fs.unlinkSync(path.join(anna.zone, 'rules', 'LANGUAGE.md'));
-  applyInit(planInit({ name: 'Карта ринку', parent: location }));
+  applyInit(planInit({ name: ukrainianContextName, parent: location }));
   assert.deepEqual(fs.readFileSync(local), contents);
   assert.ok(fs.existsSync(path.join(anna.zone, 'rules', 'LANGUAGE.md')));
   const custom = planInit({ name: '🧭 Demo', slug: 'custom-name', parent: location, config, roster });
@@ -106,7 +107,7 @@ test('SharePoint join verifies roster, workspace and Git, and offboard retains i
   assert.equal(git(own.zone, ['config', 'user.email']).stdout.trim(), roster[1].email);
   assert.equal(git(own.zone, ['remote']).stdout, '');
   const workspace = JSON.parse(fs.readFileSync(first.workspace, 'utf8'));
-  assert.deepEqual(workspace.folders.map(item => item.name), ['Мій контекст', 'Команда']);
+  assert.deepEqual(workspace.folders.map(item => item.name), ['My Context', 'Team']);
   assert.ok(Object.keys(workspace.settings['files.readonlyInclude']).every(key => key.includes('/yaroslav')));
   assert.equal(workspace.settings['search.exclude']['anna/**'], true);
   const second = applyJoin(own, roster[1], { ...opts, single: true });

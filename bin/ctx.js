@@ -106,7 +106,7 @@ async function approved(question) {
 
 async function init() {
   // Ask the human name first. Config and roster can then be reused after the preview.
-  const name = required(options.name ?? await ask('Як називається цей контекст?'), '--name');
+  const name = required(options.name ?? await ask('What is the name of this context?'), '--name');
   const parent = options.parent ?? await ask('Existing parent directory or synchronized library root?', process.cwd());
   const configFile = options.config ?? await ask('Team configuration JSON path, or Enter to reuse a manifest?');
   const config = configFile ? readInput(configFile) : undefined;
