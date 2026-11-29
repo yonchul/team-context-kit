@@ -1,0 +1,49 @@
+{
+  "team_id": "example-export-pilot",
+  "storage": {
+    "provider": "local"
+  },
+  "glossary": {
+    "feature": [
+      "export",
+      "notifications"
+    ],
+    "release": [
+      "r1",
+      "r2"
+    ],
+    "work_items": [
+      "AB#42",
+      "AB#97"
+    ]
+  },
+  "decision_authorities": [
+    {
+      "scope": "export-r1",
+      "responsible": "yaroslav",
+      "delegation": "Approve the R1 export format and customer audience",
+      "canonical_source": "Work Item AB#42 at its confirmed revision"
+    }
+  ],
+  "allowed_ai_clients": [
+    "Corporate GitHub Copilot"
+  ],
+  "members": [
+    {
+      "handle": "yaroslav",
+      "display_name": "Yaroslav Example",
+      "email": "yaroslav@example.test",
+      "roles": [
+        "Product Owner"
+      ]
+    },
+    {
+      "handle": "anna",
+      "display_name": "Anna Example",
+      "email": "anna@example.test",
+      "roles": [
+        "Business Analyst"
+      ]
+    }
+  ]
+}

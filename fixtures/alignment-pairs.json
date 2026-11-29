@@ -1,0 +1,427 @@
+[
+  {
+    "id": "C01",
+    "class": "incompatible_claims",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "CSV is the only export format for R1."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "customer",
+      "XLSX is the only export format for R1."
+    ]
+  },
+  {
+    "id": "C02",
+    "class": "incompatible_claims",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "The export includes the email column for every customer."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "customer",
+      "The export never includes the email column for customers."
+    ]
+  },
+  {
+    "id": "C03",
+    "class": "incompatible_claims",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "audit",
+      "Audit downloads always include all 90 days."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "audit",
+      "Audit downloads are limited to the last 30 days."
+    ]
+  },
+  {
+    "id": "C04",
+    "class": "incompatible_claims",
+    "notify": true,
+    "a": [
+      "export",
+      "r2",
+      "support",
+      "Support cannot download completed exports."
+    ],
+    "b": [
+      "export",
+      "r2",
+      "support",
+      "Support agents can download completed exports."
+    ]
+  },
+  {
+    "id": "C05",
+    "class": "incompatible_claims",
+    "notify": true,
+    "a": [
+      "notifications",
+      "r2",
+      "customer",
+      "A notification is sent after every completed export."
+    ],
+    "b": [
+      "notifications",
+      "r2",
+      "customer",
+      "Notifications for completed exports are disabled for all customers."
+    ]
+  },
+  {
+    "id": "S01",
+    "class": "compatible_scope_difference",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "CSV is the only export format for R1."
+    ],
+    "b": [
+      "export",
+      "r2",
+      "customer",
+      "XLSX is the only export format for R2."
+    ]
+  },
+  {
+    "id": "S02",
+    "class": "compatible_scope_difference",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "Customer exports omit the audit trail."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "audit",
+      "Auditors export the complete audit trail."
+    ]
+  },
+  {
+    "id": "S03",
+    "class": "compatible_scope_difference",
+    "notify": true,
+    "a": [
+      "export",
+      "r2",
+      "support",
+      "Support can export account metadata."
+    ],
+    "b": [
+      "export",
+      "r2",
+      "customer",
+      "Customers cannot export account metadata."
+    ]
+  },
+  {
+    "id": "S04",
+    "class": "compatible_scope_difference",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "test",
+      "The synthetic QA dataset includes dummy emails."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "production",
+      "Production dumps omit email addresses."
+    ]
+  },
+  {
+    "id": "S05",
+    "class": "compatible_scope_difference",
+    "notify": true,
+    "a": [
+      "notifications",
+      "r1",
+      "admin",
+      "Admins receive a notification after failed exports."
+    ],
+    "b": [
+      "notifications",
+      "r1",
+      "customer",
+      "Customers receive notification only after completed exports."
+    ]
+  },
+  {
+    "id": "E01",
+    "class": "insufficient_evidence",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "CSV is the only export format for R1."
+    ],
+    "b": [
+      "export",
+      "unknown",
+      "customer",
+      "The customer asked for XLSX as the only export."
+    ]
+  },
+  {
+    "id": "E02",
+    "class": "insufficient_evidence",
+    "notify": true,
+    "a": [
+      "export",
+      "r2",
+      "support",
+      "Support exports must include audit evidence."
+    ],
+    "b": [
+      "export",
+      "r2",
+      "unknown",
+      "The export must omit audit evidence."
+    ]
+  },
+  {
+    "id": "E03",
+    "class": "insufficient_evidence",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "The team has a draft requirement for UTC timestamps."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "customer",
+      "I heard someone approved local dates, but have not seen the approval."
+    ]
+  },
+  {
+    "id": "E04",
+    "class": "insufficient_evidence",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "The customer needs downloads for at least thirty days."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "customer",
+      "The retention decision is in a meeting attachment I cannot access."
+    ]
+  },
+  {
+    "id": "E05",
+    "class": "insufficient_evidence",
+    "notify": true,
+    "a": [
+      "notifications",
+      "r2",
+      "customer",
+      "The R2 brief requires a notification at completion."
+    ],
+    "b": [
+      "notifications",
+      "r2",
+      "customer",
+      "The word 'ready' was unclear in the translation; the notification trigger is unverified."
+    ]
+  },
+  {
+    "id": "P01",
+    "class": "parallel_work",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "I am drafting the CSV export acceptance criteria."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "customer",
+      "I started a draft of the CSV export acceptance criteria today."
+    ]
+  },
+  {
+    "id": "P02",
+    "class": "parallel_work",
+    "notify": true,
+    "a": [
+      "export",
+      "r2",
+      "support",
+      "I am mapping the XLSX download flow."
+    ],
+    "b": [
+      "export",
+      "r2",
+      "support",
+      "I am prototyping the XLSX download flow."
+    ]
+  },
+  {
+    "id": "P03",
+    "class": "parallel_work",
+    "notify": true,
+    "a": [
+      "notifications",
+      "r1",
+      "admin",
+      "I am interviewing admins about failed export alerts."
+    ],
+    "b": [
+      "notifications",
+      "r1",
+      "admin",
+      "I am preparing the same failed export alert interviews."
+    ]
+  },
+  {
+    "id": "P04",
+    "class": "parallel_work",
+    "notify": true,
+    "a": [
+      "export",
+      "r1",
+      "test",
+      "I created a task to test Unicode CSV headers."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "test",
+      "I started writing the tests for Unicode CSV headers."
+    ]
+  },
+  {
+    "id": "P05",
+    "class": "parallel_work",
+    "notify": true,
+    "a": [
+      "export",
+      "r2",
+      "audit",
+      "I am adding a description of audit export fields."
+    ],
+    "b": [
+      "export",
+      "r2",
+      "audit",
+      "I own the draft listing audit export fields."
+    ]
+  },
+  {
+    "id": "U01",
+    "class": "unrelated",
+    "notify": false,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "CSV is the only export format for R1."
+    ],
+    "b": [
+      "notifications",
+      "r1",
+      "admin",
+      "Admin password change emails use the default footer."
+    ]
+  },
+  {
+    "id": "U02",
+    "class": "unrelated",
+    "notify": false,
+    "a": [
+      "export",
+      "r1",
+      "test",
+      "Test the export button with a screen reader."
+    ],
+    "b": [
+      "notifications",
+      "r2",
+      "support",
+      "Support staff should get SMS alerts for scheduled maintenance."
+    ]
+  },
+  {
+    "id": "U03",
+    "class": "unrelated",
+    "notify": false,
+    "a": [
+      "export",
+      "r1",
+      "customer",
+      "The customer requests a CSV delimiter setting."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "audit",
+      "The internal wiki describes exporting a Mermaid diagram to PNG."
+    ]
+  },
+  {
+    "id": "U04",
+    "class": "unrelated",
+    "notify": false,
+    "a": [
+      "export",
+      "r2",
+      "customer",
+      "XLSX files preserve header formatting."
+    ],
+    "b": [
+      "notifications",
+      "r2",
+      "customer",
+      "In-app banners show localized maintenance text."
+    ]
+  },
+  {
+    "id": "U05",
+    "class": "unrelated",
+    "notify": false,
+    "a": [
+      "notifications",
+      "r1",
+      "admin",
+      "Failed job alerts require a short subject."
+    ],
+    "b": [
+      "export",
+      "r1",
+      "audit",
+      "Audit report exports use archived access logs."
+    ]
+  }
+]

@@ -1,0 +1,32 @@
+{
+  "storage": {
+    "provider": "sharepoint",
+    "tenant": "contoso.onmicrosoft.com",
+    "library_url": "https://contoso.sharepoint.com/sites/Portfolio/ProjectContext"
+  },
+  "glossary": {
+    "feature": [
+      "export"
+    ],
+    "release": [
+      "r1",
+      "r2"
+    ],
+    "work_items": [
+      "AB#42"
+    ]
+  },
+  "decision_authorities": [
+    {
+      "scope": "export-r1",
+      "responsible": "yaroslav",
+      "delegation": "Approve requirements for R1 export in the approved work item",
+      "canonical_source": "Work Item AB#42 with revision and exact approval comment"
+    }
+  ],
+  "allowed_ai_clients": [
+    "Corporate GitHub Copilot"
+  ],
+  "ai_configuration": "Corporate Copilot account and the organization-approved VS Code harness and model.",
+  "data_policy": "Cleared internal requirements and minimal authorized excerpts with locators."
+}

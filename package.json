@@ -1,0 +1,25 @@
+{
+  "name": "team-context-kit",
+  "version": "1.0.0-beta.1",
+  "description": "Personal project context zones for SharePoint, OneDrive and VS Code",
+  "license": "UNLICENSED",
+  "bin": {
+    "ctx": "bin/ctx.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "assets",
+    "fixtures",
+    "docs",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "demo": "node bin/ctx.js demo"
+  }
+}

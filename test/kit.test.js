@@ -1,0 +1,390 @@
+'use strict';
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { demo } = require('../lib/demo');
+const { planInit, applyInit, rosterFrom, readInput, planMember, applyMember, inspectJoin, applyJoin,
+  planUpgrade, applyUpgrade, offboardPlan, applyOffboard } = require('../lib/lifecycle');
+const { slugify, manifestAt, ownZone, memberAt } = require('../lib/model');
+const { checkZone } = require('../lib/check');
+const { atomicWrite, jsonWrite, jsonRead, digest } = require('../lib/files');
+const { metadata, renderRecord, frontMatter, splitFrontMatter } = require('../lib/records');
+const { alignment, search } = require('../lib/alignment');
+const { planFinding, applyFinding } = require('../lib/finding');
+const { git, repo, status } = require('../lib/git');
+const { review, applyReview } = require('../lib/review');
+const { doctor } = require('../lib/doctor');
+
+let parent;
+const fixture = file => path.join(__dirname, '..', 'fixtures', file);
+const binary = path.join(__dirname, '..', 'bin', 'ctx.js');
+before(() => { parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-test-'))); });
+after(() => fs.rmSync(parent, { recursive: true, force: true }));
+
+function sandbox() {
+  return fs.mkdtempSync(path.join(parent, 'case-'));
+}
+
+function localTeam(name = 'Карта ринку') {
+  const location = sandbox();
+  const config = readInput(fixture('local-team.json'));
+  const roster = rosterFrom(config);
+  const plan = planInit({ name, parent: location, config, roster });
+  applyInit(plan);
+  return { location, config, roster, root: plan.root };
+}
+
+function setupDemo() {
+  const sample = demo({ parent });
+  const own = ownZone(path.join(sample.root, 'members', 'yaroslav'));
+  const peer = ownZone(path.join(sample.root, 'members', 'anna'));
+  const active = readInput(sample.active);
+  return { sample, own, peer, options: { state: sample.device_state, active } };
+}
+
+function cli(args, cwd) {
+  return spawnSync(process.execPath, [binary, ...args], { cwd, encoding: 'utf8' });
+}
+
+function save(zone, file, data, body) {
+  fs.writeFileSync(path.join(zone, file), renderRecord(data, body));
+  const id = data.id;
+  fs.appendFileSync(path.join(zone, path.dirname(file), 'README.md'), '| [' + id + '](' + path.basename(file) +
+    ') | ' + data.title + ' | ' + data.status + ' |\n');
+}
+
+test('init preserves owner files, supports custom slugs, and refuses unknown paths', () => {
+  for (const [name, expected] of [
+    ['CBRE Context', 'cbre-context'],
+    ['Portfolio / Canvas 2', 'portfolio-canvas-2'],
+    ['Карта ринку', 'karta-rynku'],
+    ['Єнакієве Йосип Згурівка Щастя Юрій', 'yenakiieve-yosyp-zghurivka-shchastia-yurii'],
+    ['  Déjà_vu!  ', 'deja-vu'],
+  ]) assert.equal(slugify(name), expected);
+  const { location, config, roster, root } = localTeam();
+  assert.equal(path.basename(root), 'karta-rynku');
+  const anna = ownZone(path.join(root, 'members', 'anna'));
+  const local = path.join(anna.zone, 'context', 'HANDOFF.md');
+  fs.appendFileSync(local, '\nAuthor edit.\r\n');
+  const contents = fs.readFileSync(local);
+  fs.unlinkSync(path.join(anna.zone, 'rules', 'LANGUAGE.md'));
+  applyInit(planInit({ name: 'Карта ринку', parent: location }));
+  assert.deepEqual(fs.readFileSync(local), contents);
+  assert.ok(fs.existsSync(path.join(anna.zone, 'rules', 'LANGUAGE.md')));
+  const custom = planInit({ name: '🧭 Demo', slug: 'custom-name', parent: location, config, roster });
+  applyInit(custom);
+  assert.equal(planInit({ name: '🧭 Demo', parent: custom.root }).root, custom.root);
+  fs.mkdirSync(path.join(location, 'unrelated'));
+  assert.throws(() => planInit({ name: 'Unrelated', parent: location, config, roster }), /unknown folder/);
+  assert.throws(() => planInit({ name: 'aux', parent: location, config, roster }), /ASCII kebab-case/);
+  assert.equal(manifestAt(root).members[0].email, undefined);
+  const preview = cli(['init', '--name', 'CLI Preview', '--parent', location, '--config', fixture('local-team.json')], location);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Preview only/);
+  assert.ok(!fs.existsSync(path.join(location, 'cli-preview')));
+});
+
+test('SharePoint join verifies roster, workspace and Git, and offboard retains identity', () => {
+  const location = sandbox();
+  const synced = path.join(location, 'market-data');
+  fs.mkdirSync(synced);
+  const config = readInput(fixture('sharepoint.example.json'));
+  const roster = rosterFrom(readInput(fixture('local-team.json')));
+  const plan = planInit({ name: 'Market Data', parent: synced, config, roster });
+  assert.equal(plan.root, synced);
+  applyInit(plan);
+  const root = plan.root;
+  const own = ownZone(path.join(root, 'members', 'anna'));
+  const wrong = { account: 'wrong@example.test', tenant: config.storage.tenant };
+  assert.throws(() => inspectJoin(own, roster[1], wrong), /account and tenant/);
+  const opts = { account: roster[1].email, tenant: config.storage.tenant, state: path.join(location, 'device'), probeEditor: false };
+  const first = applyJoin(own, roster[1], opts);
+  assert.equal(git(own.zone, ['config', 'user.email']).stdout.trim(), roster[1].email);
+  assert.equal(git(own.zone, ['remote']).stdout, '');
+  const workspace = JSON.parse(fs.readFileSync(first.workspace, 'utf8'));
+  assert.deepEqual(workspace.folders.map(item => item.name), ['Мій контекст', 'Команда']);
+  assert.ok(Object.keys(workspace.settings['files.readonlyInclude']).every(key => key.includes('/yaroslav')));
+  assert.equal(workspace.settings['search.exclude']['anna/**'], true);
+  const second = applyJoin(own, roster[1], { ...opts, single: true });
+  assert.equal(JSON.parse(fs.readFileSync(second.workspace, 'utf8')).folders.length, 1);
+  assert.equal(JSON.parse(fs.readFileSync(second.map, 'utf8')).peers.yaroslav, path.join(root, 'members', 'yaroslav'));
+  const snap = review(own.zone);
+  const result = applyReview(own.zone, { id: snap.id, action: 'commit', message: 'Bootstrap', paths: snap.files.map(item => item.path) });
+  assert.equal(result.remaining.length, 0);
+  const newcomer = { handle: 'mia', display_name: 'Mia Example', roles: ['BA'], email: 'mia@example.test' };
+  const manifest = manifestAt(root);
+  applyMember(root, manifest, planMember(root, manifest, newcomer));
+  assert.equal(memberAt(manifestAt(root), 'mia').display_name, 'Mia Example');
+  const archived = offboardPlan(root, manifest, 'anna', 'mia');
+  applyOffboard(root, manifest, archived);
+  assert.equal(repo(archived.to), result.head);
+  assert.equal(memberAt(manifestAt(root), 'anna').state, 'archived');
+  assert.ok(!fs.existsSync(archived.from));
+});
+
+test('checker validates provenance, accepted decisions, links, and cross-zone coverage', () => {
+  const { root } = localTeam();
+  const own = ownZone(path.join(root, 'members', 'yaroslav'));
+  const zone = own.zone;
+  const date = '2026-11-29';
+  const id = 'DEC-20261129-A001';
+  const sourceId = 'SRC-20261129-A001';
+  const data = { ...metadata('DEC', id, 'yaroslav', 'Confirm CSV', date), status: 'accepted',
+    evidence_state: 'verified', source_ids: [sourceId], decision_source_id: sourceId, decision_locator: 'unknown',
+    decision_scope: 'export-r1', decided_by: 'anna', recorded_by: 'yaroslav', decided_at: date,
+  };
+  save(zone, 'decisions/' + id + '.md', data, '\n# Decision\n\n[broken](missing.md)\n\n```md\n[ignored](fake.md)\n```\n');
+  fs.writeFileSync(path.join(zone, 'temp', 'SRC-20261129-A001.md'), 'unrelated sample');
+  const warningsBefore = checkZone(own);
+  assert.ok(warningsBefore.errors.some(item => item.field === 'decided_by'));
+  assert.ok(warningsBefore.errors.some(item => item.field === 'decision_locator'));
+  assert.ok(warningsBefore.errors.some(item => item.field === 'decision_source_id'));
+  assert.ok(warningsBefore.errors.some(item => item.field === 'line 29' || /broken link: missing.md/.test(item.reason)));
+  assert.ok(!warningsBefore.errors.some(item => /fake.md|temp\//.test(item.reason)));
+  const source = { ...metadata('SRC', sourceId, 'yaroslav', 'Approval', date), author: 'Yaroslav', source_type: 'work item',
+    event_date: date, captured_at: date, acquisition: 'Read the recorded revision',
+    source_version: '8', source_locator: 'Comment 17', source_language: 'uk', translation_by: 'anna',
+    translation_at: date, translation_limits: 'Approximation of the export label',
+  };
+  save(zone, 'sources/' + sourceId + '.md', source, '\n# Approval\n\n## English rendition\n\nComment 17 confirms CSV.\n');
+  const decision = path.join(zone, 'decisions', id + '.md');
+  const valid = { ...data, decided_by: 'yaroslav', decision_locator: 'Comment 17' };
+  fs.writeFileSync(decision, renderRecord(valid, '\n# Decision\n\n[Source](../sources/' + sourceId + '.md#english-rendition)\n').replaceAll('\n', '\r\n'));
+  const result = checkZone(own);
+  assert.deepEqual(result.errors, []);
+  const standalone = spawnSync(process.execPath, ['scripts/check_context.js'], { cwd: zone, encoding: 'utf8' });
+  assert.equal(standalone.status, 0, standalone.stderr + standalone.stdout);
+  fs.writeFileSync(decision, renderRecord({ ...valid, status: 'reported', decision_source_id: 'unknown', decision_locator: 'unknown' },
+    '\n# Reported\n\n[[anna:PRD-20261129-A001]]\n'));
+  assert.ok(checkZone(own).errors.some(item => /broken reference: anna/.test(item.reason)));
+  fs.renameSync(path.join(root, 'members', 'anna'), path.join(root, 'anna-unavailable'));
+  const unavailable = checkZone(own);
+  assert.deepEqual(unavailable.errors, []);
+  assert.ok(unavailable.warnings.some(item => /unavailable on this device/.test(item.reason)));
+});
+
+test('review rejects stale bytes and can commit, stash, and restore separate topics', () => {
+  const { root, roster, location } = localTeam();
+  const own = ownZone(path.join(root, 'members', 'anna'));
+  applyJoin(own, roster[1], { state: path.join(location, 'state'), probeEditor: false });
+  git(own.zone, ['add', '--all']);
+  git(own.zone, ['commit', '-m', 'First commit']);
+  const state = path.join(own.zone, 'context', 'STATE.md');
+  const draft = path.join(own.zone, 'inbox', 'draft.md');
+  fs.appendFileSync(state, '\nFirst version\n');
+  fs.writeFileSync(draft, 'Untracked topic');
+  const before = review(own.zone);
+  fs.appendFileSync(state, 'Revised content\n');
+  const after = review(own.zone);
+  assert.deepEqual(before.files.map(item => item.code), after.files.map(item => item.code));
+  assert.throws(() => applyReview(own.zone, { id: before.id, action: 'commit', message: 'First topic', paths: ['context/STATE.md'] }), /changed since review/);
+  const saved = applyReview(own.zone, { id: after.id, action: 'commit', message: 'First topic', paths: ['context/STATE.md'] });
+  assert.deepEqual(saved.remaining.map(item => item.path), ['inbox/draft.md']);
+  const stashed = applyReview(own.zone, { id: review(own.zone).id, action: 'stash', message: 'Second topic', paths: ['inbox/draft.md'] });
+  assert.match(stashed.contents, /inbox\/draft.md/);
+  assert.equal(fs.existsSync(draft), false);
+  git(own.zone, ['stash', 'apply', stashed.stash]);
+  assert.equal(fs.readFileSync(draft, 'utf8'), 'Untracked topic');
+  assert.equal(git(own.zone, ['rev-parse', 'refs/stash']).stdout.trim(), stashed.stash);
+});
+
+test('alignment pages across commits, uses missing-cursor fallback, detects deletions, and reads only project files', () => {
+  const { own, peer, options } = setupDemo();
+  const foreign = path.join(peer.zone, 'rules', 'NEW-CHAT.md');
+  fs.appendFileSync(foreign, '\nforeign-unique-needle\n');
+  const found = search(own, { state: options.state, terms: ['foreign-unique-needle'] });
+  assert.deepEqual(found.results, []);
+  const byId = search(own, { state: options.state, terms: ['anna:PRD-20261129-0001'] });
+  assert.equal(byId.results.length, 1);
+  assert.equal(byId.results[0].id, 'PRD-20261129-0001');
+  assert.equal(byId.results[0].revision, 'wip');
+  const file = path.join(own.zone, 'context', 'peers-seen.json');
+  atomicWrite(file, jsonWrite({ schema_version: 1, peers: { anna: { seen: 'f'.repeat(40) } } }));
+  const first = alignment(own, options);
+  assert.equal(first.records.length, 10);
+  assert.equal(first.coverage[0].mode, 'full');
+  assert.deepEqual(first.records[0].versions.map(item => item.type), ['commit', 'wip']);
+  const sha = repo(peer.zone);
+  alignment(own, { ...options, ack: first.id });
+  assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.pending.head, sha);
+  const moved = 'requirements/PRD-20261129-0002.md';
+  git(peer.zone, ['mv', '--', moved, 'requirements/renamed.md']);
+  git(peer.zone, ['rm', '--', 'requirements/PRD-20261129-0003.md']);
+  git(peer.zone, ['commit', '-m', 'Rename and remove two records']);
+  let page;
+  const collected = new Set(first.records.map(item => item.id));
+  do {
+    page = alignment(own, options);
+    assert.equal(page.coverage[0].head, sha);
+    assert.equal(page.coverage[0].observed_head, repo(peer.zone));
+    for (const record of page.records) {
+      assert.ok(!collected.has(record.id), record.id);
+      collected.add(record.id);
+    }
+    alignment(own, { ...options, ack: page.id });
+  } while (page.coverage[0].pending);
+  assert.equal(collected.size, 50);
+  assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.seen, sha);
+  const newer = alignment(own, options);
+  assert.equal(newer.coverage[0].mode, 'incremental', JSON.stringify(newer.coverage));
+  assert.equal(newer.coverage[0].head, repo(peer.zone));
+  const renamed = newer.records.find(item => item.id === 'PRD-20261129-0002');
+  assert.deepEqual(renamed?.versions.map(item => [item.type, item.path]), [['commit', 'requirements/renamed.md']]);
+  assert.deepEqual(newer.records.find(item => item.id === 'PRD-20261129-0003')?.versions.map(item => item.type), ['deleted']);
+  assert.deepEqual(status(peer.zone).map(item => item.path).sort(), ['requirements/PRD-20261129-0001.md', 'rules/NEW-CHAT.md']);
+});
+
+test('finding verifies quotes, deduplicates unordered pairs, and respects committed suppression', () => {
+  const { own, peer, options } = setupDemo();
+  const relative = 'requirements/PRD-20261129-0001.md';
+  const entry = (state, quote) => ({ record: state.member.handle + ':PRD-20261129-0001', path: relative,
+    revision: repo(state.zone), locator: 'Requirements', quote });
+  const evidence = [entry(own, 'CSV is the only export format for R1.'), entry(peer, 'XLSX is the only export format for R1.')];
+  const input = { class: 'incompatible_claims', subject: 'r1-export-format', ask: 'yaroslav', question: 'Which format applies?',
+    consequence: 'Two incompatible file formats would be implemented.', evidence };
+  assert.throws(() => planFinding(own, { ...input, evidence: [{ ...evidence[0], quote: 'made up' }, evidence[1]] }, options), /quotation is absent/);
+  const initial = planFinding(own, input, options);
+  assert.equal(initial.action, 'create');
+  applyFinding(initial);
+  assert.equal(planFinding(own, { ...input, evidence: [...evidence].reverse() }, options).action, 'skip');
+  assert.deepEqual(checkZone(own).errors, []);
+  const wipInput = { ...input, evidence: [evidence[0], { ...evidence[1], revision: 'wip' }] };
+  const wip = planFinding(own, wipInput, options);
+  applyFinding(wip);
+  const file = path.join(peer.zone, relative);
+  const now = 'Draft: R1 customer scope remains unclear.';
+  fs.appendFileSync(file, '\n' + now + '\n');
+  wipInput.evidence[1] = { ...wipInput.evidence[1], quote: now, locator: 'Saved follow-up' };
+  const update = planFinding(own, wipInput, options);
+  assert.equal(update.id, initial.id);
+  assert.equal(update.notify, true);
+  applyFinding(update);
+  const found = frontMatter(fs.readFileSync(initial.file, 'utf8'));
+  atomicWrite(initial.file, renderRecord({ ...found.data, status: 'not-relevant' }, found.body + '\nOwner discussion.\n'));
+  git(peer.zone, ['commit', '--allow-empty', '-m', 'Unrelated metadata']);
+  assert.equal(planFinding(own, wipInput, options).action, 'skip');
+  git(peer.zone, ['add', '--', relative]);
+  git(peer.zone, ['commit', '-m', 'Update the cited note']);
+  const changed = planFinding(own, { ...wipInput, evidence: [
+    wipInput.evidence[0], { ...wipInput.evidence[1], revision: repo(peer.zone) },
+  ] }, options);
+  assert.equal(changed.action, 'update');
+  assert.equal(changed.id, initial.id);
+  assert.equal(frontMatter(changed.target).data.status, 'open');
+  assert.match(changed.target, /Owner discussion/);
+  applyFinding(changed);
+  const day = '2026-11-29';
+  const confirmationId = 'SRC-20261129-A011';
+  const decisionId = 'DEC-20261129-A011';
+  save(own.zone, 'sources/' + confirmationId + '.md', {
+    ...metadata('SRC', confirmationId, 'yaroslav', 'R1 format confirmation', day),
+    author: 'Yaroslav Example', source_type: 'work item', event_date: day, captured_at: day,
+    acquisition: 'Read AB#42 revision 8', source_version: '8', source_locator: 'Comment 17',
+  }, '\n# R1 format confirmation\n\nComment 17 confirms CSV for the R1 customer export.\n');
+  save(own.zone, 'decisions/' + decisionId + '.md', {
+    ...metadata('DEC', decisionId, 'yaroslav', 'Use CSV for R1', day), status: 'accepted',
+    evidence_state: 'verified', source_ids: [confirmationId, 'SRC-20261129-0001', 'anna:SRC-20261129-0001'],
+    recorded_by: 'yaroslav', decided_by: 'yaroslav', decided_at: day, participants: ['anna', 'yaroslav'],
+    decision_scope: 'export-r1', decision_source_id: confirmationId, decision_locator: 'Comment 17',
+    conclusion: 'R1 customer exports use CSV.',
+  }, '\n# Decision\n\nR1 exports CSV. Discussed yaroslav:PRD-20261129-0001 and anna:PRD-20261129-0001.\n');
+  const updated = frontMatter(fs.readFileSync(changed.file, 'utf8'));
+  atomicWrite(changed.file, renderRecord({ ...updated.data, status: 'resolved', resolution_decision_id: decisionId }, updated.body));
+  assert.deepEqual(checkZone(own).errors, []);
+  git(own.zone, ['add', '--', 'sources', 'decisions', 'findings']);
+  git(own.zone, ['commit', '-m', 'Resolve the export format discrepancy']);
+  assert.equal(status(own.zone).length, 0);
+});
+
+test('upgrade preserves author text and reports a modified managed block', () => {
+  const { root } = localTeam();
+  const own = ownZone(path.join(root, 'members', 'anna'));
+  const file = path.join(own.zone, 'AGENTS.md');
+  const installed = fs.readFileSync(file, 'utf8');
+  const prior = installed.replace('v=1.0.0-beta.1', 'v=1.0.0-beta.0').replace('## Close', '## End');
+  const meta = path.join(own.zone, '.ctx-zone.json');
+  const identity = jsonRead(fs.readFileSync(meta, 'utf8'));
+  identity.template_version = '1.0.0-beta.0';
+  identity.managed['AGENTS.md'] = digest(prior.trim());
+  fs.writeFileSync(meta, jsonWrite(identity));
+  fs.writeFileSync(file, 'Author preface\r\n' + prior.replaceAll('\n', '\r\n') + '\r\nAuthor addendum\r\n');
+  const plan = planUpgrade(own);
+  assert.deepEqual(plan.conflicts, []);
+  assert.equal(plan.changes.length, 2);
+  applyUpgrade(plan);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Author preface\r\n' + installed.replaceAll('\n', '\r\n') + '\r\nAuthor addendum\r\n');
+  assert.deepEqual(planUpgrade(own).changes, []);
+  fs.writeFileSync(file, installed.replace('## Close', '## Changed manually'));
+  assert.match(planUpgrade(own).conflicts[0].reason, /managed block was edited/);
+});
+
+test('doctor reports a supplied byte divergence and known conflict copies', () => {
+  const { root, roster, location } = localTeam();
+  const own = ownZone(path.join(root, 'members', 'anna'));
+  applyJoin(own, roster[1], { state: path.join(location, 'state'), probeEditor: false });
+  const reference = path.join(location, 'cloud-reference.json');
+  const file = 'context/INDEX.md';
+  const full = path.join(own.zone, file);
+  fs.writeFileSync(reference, JSON.stringify({
+    team_id: own.manifest.team_id, items: [
+      { handle: 'anna', path: file, cloud_item_id: 'example-item', version: '3.0', sha256: digest(fs.readFileSync(full)) },
+    ],
+  }));
+  assert.equal(doctor(own, { reference, syncStatus: 'up-to-date' }).ok, true);
+  fs.appendFileSync(full, '\nLocal divergence\n');
+  fs.writeFileSync(path.join(own.zone, '.git', 'index conflicted copy'), '');
+  const report = doctor(own, { reference, syncStatus: 'conflict' });
+  assert.equal(report.ok, false);
+  assert.ok(report.messages.some(item => /differs from the supplied cloud bytes/.test(item.detail)));
+  assert.ok(report.messages.some(item => /possible|could be a conflict copy/.test(item.detail)));
+});
+
+test('JSON migration previews changes and preserves legacy record bodies and Git history', () => {
+  const { root, roster, location } = localTeam();
+  const own = ownZone(path.join(root, 'members', 'anna'));
+  applyJoin(own, roster[1], { state: path.join(location, 'state'), probeEditor: false });
+  const oldHeader = '# Legacy YAML fixture\n';
+  const parser = path.join(location, 'test-legacy-parser.cjs');
+  fs.writeFileSync(parser, 'exports.JSON_SCHEMA = {};\nexports.load = text => JSON.parse(text.replace(/^# Legacy YAML fixture\\r?\\n/, ""));\n');
+  const sidecars = [
+    [root, 'manifest'],
+    [own.zone, '.ctx-zone'],
+    [own.zone, 'context/peers-seen'],
+  ];
+  for (const [dir, name] of sidecars) {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file + '.yaml', oldHeader + fs.readFileSync(file + '.json', 'utf8'));
+    fs.unlinkSync(file + '.json');
+  }
+  const id = 'PRD-20261129-M001';
+  const relative = 'requirements/' + id + '.md';
+  const data = metadata('PRD', id, 'anna', 'Legacy record', '2026-11-29');
+  const body = '\r\n# Legacy record\r\n\r\nQuoted text.  \r\n';
+  save(own.zone, relative, data, body);
+  const file = path.join(own.zone, relative);
+  fs.writeFileSync(file, ('---\n' + oldHeader + jsonWrite(data) + '---\n').replaceAll('\n', '\r\n') + body);
+  const original = fs.readFileSync(file, 'utf8');
+  fs.appendFileSync(path.join(own.zone, 'AGENTS.md'), '\nAuthor note.\n');
+  git(own.zone, ['add', '--all']);
+  git(own.zone, ['commit', '-m', 'Legacy zone files']);
+  const head = repo(own.zone);
+  const command = ['migrate-json', '--legacy-parser', parser, '--team'];
+  const preview = cli(command, root);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Preview only/);
+  assert.ok(!fs.existsSync(path.join(root, 'manifest.json')));
+  const team = cli([...command, '--yes'], root);
+  assert.equal(team.status, 0, team.stderr);
+  const member = cli(['migrate-json', '--legacy-parser', parser, '--yes'], own.zone);
+  assert.equal(member.status, 0, member.stderr);
+  const after = fs.readFileSync(file, 'utf8');
+  assert.deepEqual(frontMatter(after).data, data);
+  assert.equal(splitFrontMatter(after).body, splitFrontMatter(original).body);
+  assert.match(fs.readFileSync(path.join(own.zone, 'AGENTS.md'), 'utf8'), /Author note/);
+  assert.equal(repo(own.zone), head);
+  assert.deepEqual(checkZone(ownZone(own.zone)).errors, []);
+});
