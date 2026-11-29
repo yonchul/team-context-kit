@@ -11,6 +11,6 @@
 ### Fixed
 
 - Reading a peer's Git history no longer runs a `gpg.program` from the peer's `.git/config` (`log.showSignature` is disabled), and `status` ignores submodules.
-- With an active topic, alignment counts peer records that match no key, reference or term as covered (`coverage.unmatched`) instead of paging every peer record.
+- With an active topic, alignment counts peer records that match no key, reference or term as covered (`coverage.unmatched`) instead of paging every peer record. A cursor acknowledged under a topic covers only that topic, so any topic switch, including to a scan without one, starts full coverage. A `related` link matches without an active record ID.
 - Search, alignment and finding checks keep working for remaining members after a peer is archived.
-- A finding no longer reopens when an unrelated section of a cited record changes; only the cited passage, scope keys and draft or deletion state are material.
+- A finding no longer reopens when an unrelated section of a cited record changes; only the cited passage, scope keys and draft or deletion state are material. Subjects saved with the earlier fingerprint still match and move to `fingerprint_version: 2` without reopening.

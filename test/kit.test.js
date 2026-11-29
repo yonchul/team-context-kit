@@ -345,6 +345,48 @@ test('alignment covers peer records that do not match the active topic without p
   alignment(own, { ...options, active: { topics: ['unrelated-topic'] }, ack: scan.id });
   const file = path.join(own.zone, 'context', 'peers-seen.json');
   assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.seen, scan.coverage[0].head);
+  // A filtered acknowledgement covers only that topic, so a later scan without a topic starts full coverage.
+  const unfiltered = alignment(own, { state: options.state });
+  assert.equal(unfiltered.coverage[0].mode, 'full');
+  assert.equal(unfiltered.records.length, 10);
+  assert.equal(unfiltered.coverage[0].pending, 40);
+  // A direct related link matches on its own, without an active record ID.
+  const linked = alignment(own, { state: options.state, active: { related: ['anna:PRD-20261129-0001'] } });
+  assert.deepEqual(linked.records.map(item => item.id), ['PRD-20261129-0001']);
+  assert.equal(linked.coverage[0].unmatched, 49);
+});
+
+test('a finding saved with the earlier fingerprint keeps its resolved status', () => {
+  const { own, peer, options } = setupDemo();
+  const relative = 'requirements/PRD-20261129-0001.md';
+  const zones = { yaroslav: own.zone, anna: peer.zone };
+  const entry = (state, quote) => ({ record: state.member.handle + ':PRD-20261129-0001', path: relative,
+    revision: repo(state.zone), locator: 'Requirements', quote });
+  const evidence = [entry(own, 'CSV is the only export format for R1.'), entry(peer, 'XLSX is the only export format for R1.')];
+  const input = { class: 'incompatible_claims', subject: 'r1-export-format', ask: 'anna', question: 'Which format applies?',
+    consequence: 'Two incompatible file formats would be implemented.', evidence };
+  const created = planFinding(own, input, options);
+  applyFinding(created);
+  // Rebuild the subject as the previous build stored it: no version field and a whole-file hash in the digest.
+  const legacy = digest(JSON.stringify(evidence.map(item => {
+    const handle = item.record.split(':')[0];
+    const bytes = git(zones[handle], ['show', item.revision + ':' + item.path]).stdout;
+    const data = frontMatter(bytes).data;
+    return [item.record, [item.quote, data.scope, data.feature, data.release, digest(bytes.replace(/\r\n/g, '\n')), false, false, false]];
+  }).sort((a, b) => a[0].localeCompare(b[0])).map(item => item[1])));
+  const saved = frontMatter(fs.readFileSync(created.file, 'utf8'));
+  const withSubject = fingerprint => renderRecord({ ...saved.data, status: 'resolved', resolution_decision_id: 'DEC-20261129-A021',
+    subjects: { [input.subject]: { fingerprint, revisions: saved.data.subjects[input.subject].revisions } } }, saved.body);
+  atomicWrite(created.file, withSubject(legacy));
+  const replanned = planFinding(own, input, options);
+  assert.equal(replanned.notify, false);
+  const kept = frontMatter(replanned.target).data;
+  assert.equal(kept.status, 'resolved');
+  assert.equal(kept.resolution_decision_id, 'DEC-20261129-A021');
+  assert.equal(kept.subjects[input.subject].fingerprint_version, 2);
+  // A stored fingerprint that matches neither formula is still treated as changed evidence.
+  atomicWrite(created.file, withSubject('0'.repeat(64)));
+  assert.equal(planFinding(own, input, options).notify, true);
 });
 
 test('search and alignment keep working for remaining members after a peer is archived', () => {
