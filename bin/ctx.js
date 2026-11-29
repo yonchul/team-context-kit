@@ -19,6 +19,7 @@ const { alignment, search } = require('../lib/alignment');
 const { planFinding, applyFinding } = require('../lib/finding');
 const { newId } = require('../lib/records');
 const { review, applyReview } = require('../lib/review');
+const { archiveReport, planArchive, applyChanges, displayChanges } = require('../lib/archive');
 
 const usage = `team-context-kit ${version}
 
@@ -29,7 +30,7 @@ Administration
            [--state DIR --single-root --peer HANDLE] [--yes] [--initial-commit]
   ctx workspace-path [--handle HANDLE --root DIR --state DIR]
   ctx doctor [--root DIR --handle HANDLE --sync-status STATUS --reference FILE --require-cloud]
-  ctx upgrade [--root DIR --handle HANDLE] [--team] [--yes]
+  ctx upgrade [--root DIR --handle HANDLE] [--team] [--replace-checker] [--yes]
   ctx migrate-json --legacy-parser FILE [--team --root DIR | --root DIR --handle HANDLE] [--yes]
   ctx migrate-json --legacy-parser FILE --input FILE
   ctx offboard --handle HANDLE --successor HANDLE [--root DIR]
@@ -41,6 +42,8 @@ From your zone
   ctx search TERM... [--peer HANDLE --limit N --state DIR]
   ctx alignment [--active FILE --term TERM --peer HANDLE --limit N --state DIR] [--ack SCAN_ID]
   ctx finding --input FILE [--state DIR] [--yes]
+  ctx archive [--older-than DAYS --review-after DAYS --date YYYY-MM-DD]
+  ctx archive --id ID... [--restore] [--yes]
   ctx review
   ctx review apply --review-id ID --action commit|stash --message TEXT --path FILE... --yes
 
@@ -52,13 +55,13 @@ Training
 const strings = [
   'name', 'parent', 'config', 'roster', 'folder-slug', 'member', 'root', 'handle', 'state', 'account',
   'tenant', 'sync-status', 'reference', 'successor', 'date', 'limit', 'active', 'ack', 'input',
-  'review-id', 'action', 'message', 'legacy-parser',
+  'review-id', 'action', 'message', 'legacy-parser', 'older-than', 'review-after',
 ];
 const booleans = [
   'yes', 'library-root', 'single-root', 'initial-commit', 'team', 'require-cloud',
-  'confirm-handoff', 'confirm-revocation', 'help', 'version',
+  'confirm-handoff', 'confirm-revocation', 'help', 'version', 'restore', 'replace-checker',
 ];
-const multiple = ['peer', 'term', 'path'];
+const multiple = ['peer', 'term', 'path', 'id'];
 const { values: options, positionals: args } = parseCli();
 const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 let prompt;
@@ -281,7 +284,7 @@ async function main() {
   if (command === 'demo') {
     return print(require('../lib/demo').demo({ parent: options.parent, state: options.state }));
   }
-  if (!['workspace-path', 'doctor', 'upgrade', 'check', 'new-id', 'search', 'alignment', 'finding', 'review'].includes(command)) {
+  if (!['workspace-path', 'doctor', 'upgrade', 'check', 'new-id', 'search', 'alignment', 'finding', 'review', 'archive'].includes(command)) {
     throw new Error('Unknown command. Use ctx --help.');
   }
   const context = contextFromOptions();
@@ -294,7 +297,7 @@ async function main() {
     for (const item of result.messages) console.log(item.level + ' [' + item.area + '] ' + item.detail);
     process.exitCode = result.ok ? 0 : 1;
   } else if (command === 'upgrade') {
-    const plan = planUpgrade(context);
+    const plan = planUpgrade(context, { replaceChecker: options['replace-checker'] });
     showDiff([...plan.changes, ...plan.conflicts.filter(item => item.installed).map(item => ({
       relative: item.file, before: item.installed, after: item.replacement,
     }))]);
@@ -316,10 +319,25 @@ async function main() {
   } else if (command === 'finding') {
     const plan = planFinding(context, readInput(required(options.input, '--input')), options);
     const { action, id, notify, reason } = plan;
-    print({ action, id, notify, reason });
+    print({ action, id, notify, reason, ...(plan.moved ? { moved: plan.moved } : {}) });
     if (action !== 'skip') {
-      showDiff([{ relative: plan.relative, before: plan.before ?? '', after: plan.target }]);
+      showDiff(plan.changes ? displayChanges(plan.changes) : [{ relative: plan.relative, before: plan.before ?? '', after: plan.target }]);
       if (await approved('Save this finding in your zone?')) applyFinding(plan);
+    }
+  } else if (command === 'archive') {
+    const days = value => value === undefined ? undefined : Number(value);
+    const settings = { today: options.date, olderThan: days(options['older-than']), reviewAfter: days(options['review-after']) };
+    if (!options.id) {
+      if (options.restore) throw new Error('Name the archived records to restore with --id');
+      print(archiveReport(context, settings));
+      return;
+    }
+    const plan = planArchive(context, { ...settings, ids: options.id, restore: options.restore });
+    print({ action: plan.action, moves: plan.moves });
+    showDiff(displayChanges(plan.changes));
+    if (await approved(plan.action === 'restore' ? 'Restore these records to their sections?' : 'Move these records to archive/?')) {
+      applyChanges(context.zone, plan.changes);
+      console.log('Done. Run the checker, review the diff and commit when ready.');
     }
   } else if (command === 'review') {
     if (subcommand === 'apply') {

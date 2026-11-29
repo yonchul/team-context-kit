@@ -4,7 +4,7 @@ Team ID **{{TEAM}}**. Owner handle **{{HANDLE}}**. Write only inside this active
 
 ## Start and recover
 
-Read context/INDEX.md, PROJECT.md, STATE.md, HANDOFF.md, OPEN-QUESTIONS.md and the latest CHANGELOG entry. Consult rules/NEW-CHAT.md, PROVENANCE.md and LANGUAGE.md. Say what you verified, what is open and the next action. Open the personal context workspace when starting in a product repo. Run ctx-alignment at the start and after capturing new evidence.
+Read context/INDEX.md, PROJECT.md, STATE.md, HANDOFF.md, OPEN-QUESTIONS.md and the latest CHANGELOG entry. Consult rules/NEW-CHAT.md, PROVENANCE.md and LANGUAGE.md. Say what you verified, what is open and the next action. Open the personal context workspace when starting in a product repo. Run ctx-alignment at the start and after capturing new evidence. Registers list current records; read archive/ second, as history.
 
 ## Before switching items
 
