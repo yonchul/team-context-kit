@@ -135,6 +135,32 @@ The seven installed skills cover this workflow:
 
 Update the affected records and registers. Record completed work, remaining questions, and a concrete next step in `context/HANDOFF.md`. Run `node scripts/check_context.js` from your zone. Review the diff before committing. Finish OneDrive sync before opening the same zone on another device.
 
+### Archive finished context
+
+Agents read the section registers first, so a record that is still listed there competes with current work. Archive finished records rather than old ones: a decision accepted two years ago can still apply, while last month's superseded draft does not.
+
+| Tier | Records | How agents read them |
+| --- | --- | --- |
+| Current | drafts, records in review, accepted decisions, approved requirements, open findings, recent sessions | first, from the registers |
+| Finished | resolved findings, done tasks, released changes, completed plans | on request or through a link |
+| Retired | superseded, withdrawn, revoked, rejected, cancelled | as history only |
+| Archived | anything under `archive/` | as history, by ID, or when nothing current answers |
+
+`ctx archive` lists the records that can move:
+
+- **Candidates:**
+  - retired records;
+  - finished records after 90 days (`--older-than`);
+  - meetings and sessions after 90 days, except the latest session;
+  - sources no current record cites.
+- **Held back:** records cited by current work or by `context/` files, and records with uncommitted changes. They stay in place.
+- **Due for review:** current records whose `last_reviewed` (or `updated`) is older than a year (`--review-after`). Age only prompts the owner to confirm, update, or retire them.
+- **To restore:** archived records whose status is current again.
+
+Preview a move with `ctx archive --id PRD-20261129-0001` and apply it with `--yes`. The record keeps its ID and moves to `archive/`. It gains `archived_at` and `archived_from`, a `current` status becomes `archived`, and registers and relative links are updated. `ctx archive --restore --id …` moves it back. A finding that reopens while archived returns to `findings/` automatically.
+
+`ctx search` and `ctx alignment` list archived and retired records after current ones and label each result with its `tier`. The generated workspace leaves `archive/` out of editor search.
+
 Store restricted transcripts, private notes, and personal material outside the synced zone. A team reader may be able to see any working file, stash, or older revision stored there, including files ignored by Git.
 
 ## Files and record format
@@ -193,6 +219,7 @@ Commands that make administrative or record changes normally show a preview. App
 | `ctx finding --input finding.json` | Preview one finding with two verified excerpts and create or update the pair's record. |
 | `ctx new-id SRC` | Print a unique identifier for the supplied record kind in the current zone. |
 | `ctx check` | Validate records, sources, references, and section registers in the personal zone. A generated zone can also run `node scripts/check_context.js`. |
+| `ctx archive` and `ctx archive --id ID` | List archive candidates, held records and review-due records, then preview and apply a move to `archive/` or a `--restore`. |
 | `ctx review` and `ctx review apply` | Review Git status, diff and working bytes, then apply the approved commit or stash to exact paths. |
 | `ctx doctor` | Check path lengths, Git integrity, possible conflict copies, and access symptoms. |
 | `ctx upgrade --team` and `ctx upgrade` | Publish a template version to the manifest, then preview and apply managed updates in each personal zone. |

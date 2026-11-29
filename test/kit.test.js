@@ -18,6 +18,7 @@ const { planFinding, applyFinding } = require('../lib/finding');
 const { git, repo, status } = require('../lib/git');
 const { review, applyReview } = require('../lib/review');
 const { doctor } = require('../lib/doctor');
+const { archiveReport, planArchive, applyChanges, displayChanges } = require('../lib/archive');
 
 let parent;
 const fixture = file => path.join(__dirname, '..', 'fixtures', file);
@@ -600,4 +601,124 @@ test('JSON migration previews changes and preserves legacy record bodies and Git
   assert.match(fs.readFileSync(path.join(own.zone, 'AGENTS.md'), 'utf8'), /Author note/);
   assert.equal(repo(own.zone), head);
   assert.deepEqual(checkZone(ownZone(own.zone)).errors, []);
+});
+
+test('archive moves finished records by lifecycle, keeps links and registers, and restores them', () => {
+  const { sample, own } = setupDemo();
+  const zone = own.zone;
+  const read = relative => fs.readFileSync(path.join(zone, relative), 'utf8');
+  const record = relative => frontMatter(read(relative));
+  const rewrite = (relative, change) => {
+    const { data, body } = record(relative);
+    atomicWrite(path.join(zone, relative), renderRecord({ ...data, ...change }, body));
+  };
+  rewrite('requirements/PRD-20261129-0002.md', { status: 'superseded' });
+  rewrite('requirements/PRD-20261129-0003.md', { status: 'superseded' });
+  rewrite('requirements/PRD-20261129-0006.md', { last_reviewed: '2027-05-01' });
+  const replacement = 'PRD-20261129-A100';
+  save(zone, 'requirements/' + replacement + '.md', {
+    ...metadata('PRD', replacement, 'yaroslav', 'Replacement requirement', '2026-11-29'), supersedes: ['PRD-20261129-0002'],
+  }, '\n# Replacement\n\nReplaces [the earlier requirement](PRD-20261129-0002.md).\n\n> Quoted: [kept](PRD-20261129-0002.md)\n');
+  const { data: citing, body: citingBody } = record('requirements/PRD-20261129-0004.md');
+  atomicWrite(path.join(zone, 'requirements/PRD-20261129-0004.md'), renderRecord(citing, citingBody + '\nStill relies on PRD-20261129-0003.\n'));
+  git(zone, ['add', '--all']);
+  git(zone, ['commit', '-qm', 'Supersede two requirements']);
+  rewrite('requirements/PRD-20261129-0005.md', { status: 'withdrawn' });
+
+  const report = archiveReport(own, { today: '2027-06-01', reviewAfter: 100 });
+  const ids = list => list.map(item => item.id);
+  assert.deepEqual(ids(report.candidates), ['PRD-20261129-0002']);
+  const held = Object.fromEntries(report.blocked.map(item => [item.id, item]));
+  assert.deepEqual(held['PRD-20261129-0003'].by, ['PRD-20261129-0004']);
+  assert.match(held['PRD-20261129-0005'].reason, /uncommitted/);
+  // Age only asks for a review; a recent last_reviewed date and finished records are not listed.
+  assert.ok(ids(report.review_due).includes('PRD-20261129-0004'));
+  assert.ok(!ids(report.review_due).includes('PRD-20261129-0006'));
+  assert.ok(!ids(report.review_due).some(id => id.startsWith('SRC-')));
+  assert.equal(archiveReport(own, { today: '2027-06-01' }).review_due.length, 0);
+
+  assert.throws(() => planArchive(own, { ids: ['PRD-20261129-0003'], today: '2027-06-01' }), /cited by current work.*PRD-20261129-0004/);
+  assert.throws(() => planArchive(own, { ids: ['PRD-20261129-0001'], today: '2027-06-01' }), /set a final status/);
+  const plan = planArchive(own, { ids: ['PRD-20261129-0002'], today: '2027-06-01' });
+  assert.deepEqual(plan.moves, [{ id: 'PRD-20261129-0002', from: 'requirements/PRD-20261129-0002.md', to: 'archive/PRD-20261129-0002.md', status: 'superseded' }]);
+  assert.ok(displayChanges(plan.changes).every(item => typeof item.before === 'string' && typeof item.after === 'string'));
+  applyChanges(zone, plan.changes);
+  assert.equal(fs.existsSync(path.join(zone, 'requirements/PRD-20261129-0002.md')), false);
+  const archived = record('archive/PRD-20261129-0002.md');
+  assert.equal(archived.data.archived_from, 'requirements/PRD-20261129-0002.md');
+  assert.equal(archived.data.archived_at, '2027-06-01');
+  assert.match(archived.body, /\(\.\.\/sources\/SRC-20261129-0002\.md\)/);
+  assert.doesNotMatch(read('requirements/README.md'), /PRD-20261129-0002\]/);
+  assert.match(read('archive/README.md'), /^\| \[PRD-20261129-0002\]\(PRD-20261129-0002\.md\) \| .* \| superseded \|$/m);
+  const moved = read('requirements/' + replacement + '.md');
+  assert.match(moved, /Replaces \[the earlier requirement\]\(\.\.\/archive\/PRD-20261129-0002\.md\)/);
+  assert.match(moved, /> Quoted: \[kept\]\(PRD-20261129-0002\.md\)/);
+  assert.deepEqual(checkZone(own).errors, []);
+  assert.throws(() => applyChanges(zone, plan.changes), /Changed after preview/);
+
+  const results = search(own, { terms: ['Requirement'], handles: ['yaroslav'], limit: 100, state: sample.device_state }).results;
+  const order = { active: 0, closed: 1, retired: 2, archived: 3 };
+  assert.equal(results.find(item => item.id === 'PRD-20261129-0002').tier, 'archived');
+  assert.ok(results.every((item, i) => !i || order[results[i - 1].tier] <= order[item.tier]));
+  assert.equal(results.filter(item => item.id).at(-1).id, 'PRD-20261129-0002');
+
+  git(zone, ['add', '--all']);
+  git(zone, ['commit', '-qm', 'Archive a superseded requirement']);
+  // A direct link outranks topic matches, but an archived record still pages after current ones.
+  const { peer } = { peer: ownZone(path.join(sample.root, 'members', 'anna')) };
+  const paged = alignment(peer, { state: sample.device_state, active: { related: ['yaroslav:PRD-20261129-0002'], topics: ['export'] } }).records;
+  assert.equal(paged[0].tier, 'active');
+  const at = paged.findIndex(item => item.id === 'PRD-20261129-0002' && item.handle === 'yaroslav');
+  assert.ok(at === -1 || paged.slice(at).every(item => item.tier !== 'active'));
+  assert.throws(() => planArchive(own, { ids: ['PRD-20261129-0001'], restore: true }), /is not archived/);
+  applyChanges(zone, planArchive(own, { ids: ['PRD-20261129-0002'], restore: true, today: '2027-06-02' }).changes);
+  const restored = record('requirements/PRD-20261129-0002.md');
+  assert.equal(restored.data.archived_from, undefined);
+  assert.equal(restored.data.updated, '2027-06-02');
+  assert.match(read('requirements/' + replacement + '.md'), /Replaces \[the earlier requirement\]\(PRD-20261129-0002\.md\)/);
+  assert.doesNotMatch(read('archive/README.md'), /PRD-20261129-0002/);
+  assert.deepEqual(checkZone(own).errors, []);
+
+  const workspace = jsonRead(fs.readFileSync(sample.workspaces.yaroslav, 'utf8'));
+  assert.equal(workspace.settings['search.exclude']['archive/**'], true);
+  assert.equal(workspace.settings['search.exclude']['anna/archive/**'], true);
+});
+
+test('a current record archives with status archived, and an archived finding that reopens returns to findings', () => {
+  const { own, peer, options } = setupDemo();
+  const zone = own.zone;
+  const stakeholder = 'PPL-20261129-A200';
+  save(zone, 'people/' + stakeholder + '.md', { ...metadata('PPL', stakeholder, 'yaroslav', 'Former sponsor', '2026-11-29'), status: 'current' }, '\n# Former sponsor\n');
+  const relative = 'requirements/PRD-20261129-0001.md';
+  const entry = state => ({ record: state.member.handle + ':PRD-20261129-0001', path: relative,
+    revision: repo(state.zone), locator: 'Requirements', quote: state === own ? 'CSV is the only export format for R1.' : 'XLSX is the only export format for R1.' });
+  const input = { class: 'incompatible_claims', subject: 'r1-export-format', ask: 'yaroslav', question: 'Which format applies?',
+    consequence: 'Two incompatible file formats would be implemented.', evidence: [entry(own), entry(peer)] };
+  const created = planFinding(own, input, options);
+  applyFinding(created);
+  const found = frontMatter(fs.readFileSync(created.file, 'utf8'));
+  atomicWrite(created.file, renderRecord({ ...found.data, status: 'not-relevant' }, found.body));
+  git(zone, ['add', '--all']);
+  git(zone, ['commit', '-qm', 'Finding and stakeholder']);
+  const plan = planArchive(own, { ids: [created.id, stakeholder] });
+  assert.equal(plan.moves.find(item => item.id === stakeholder).status, 'archived');
+  applyChanges(zone, plan.changes);
+  assert.deepEqual(checkZone(own).errors, []);
+  git(zone, ['add', '--all']);
+  git(zone, ['commit', '-qm', 'Archive finished records']);
+
+  git(peer.zone, ['add', '--', relative]);
+  git(peer.zone, ['commit', '-qm', 'Update the cited note']);
+  const reopened = planFinding(own, { ...input, evidence: [entry(own), entry(peer)] }, options);
+  assert.equal(reopened.id, created.id);
+  assert.deepEqual(reopened.moved, { from: 'archive/' + created.id + '.md', to: 'findings/' + created.id + '.md' });
+  applyFinding(reopened);
+  const back = frontMatter(fs.readFileSync(path.join(zone, 'findings', created.id + '.md'), 'utf8'));
+  assert.equal(back.data.status, 'open');
+  assert.equal(back.data.archived_at, undefined);
+  assert.equal(fs.existsSync(path.join(zone, 'archive', created.id + '.md')), false);
+  assert.match(fs.readFileSync(path.join(zone, 'findings/README.md'), 'utf8'), new RegExp('\\[' + created.id + '\\].*\\| open \\|'));
+  const check = checkZone(own);
+  assert.deepEqual(check.errors, []);
+  assert.deepEqual(check.warnings.filter(item => item.field === 'status'), []);
 });

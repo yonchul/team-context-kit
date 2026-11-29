@@ -2,6 +2,10 @@
 
 Copy a template into its section and use `ctx new-id SRC` or the corresponding kind to choose a fresh ID. Keep the metadata as one JSON object between the opening and closing `---` lines, followed by the Markdown body. Set `schema_version` to `1` and use JSON arrays for `source_ids`, `supersedes`, `topics` and `work_items`. Add a linked row to the section README. A moved record keeps its ID. Use relative links within a zone and cite peers by `handle:ID` with locator, path and revision. Use `[[handle:ID#Heading]]` or record the equivalent locator in prose.
 
+## Lifecycle and archive
+
+Set a final status when a record stops applying (`superseded`, `withdrawn`, `revoked`, `cancelled`) and link the replacement with `supersedes`. When the owner confirms that an unchanged record still applies, set the optional `last_reviewed` date. Age alone never archives a record. Run `ctx archive` after a release closes or monthly, agree the IDs with the owner, preview `ctx archive --id ID`, and apply with `--yes`. The record moves to `archive/` with its ID and gains `archived_at` and `archived_from`. The command updates both registers and relative links but never rewrites quoted evidence. Records cited by current work stay in place until that work finishes. Use `--restore` to bring a record back.
+
 ## Example alignment input
 
 In the synthetic demo use the HEAD values of the independent repos for the two committed excerpts, or use `wip` for a verified saved difference. Place only permitted material in scratch files and remember that the zone can sync.
