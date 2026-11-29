@@ -50,6 +50,12 @@ function cli(args, cwd) {
   return spawnSync(process.execPath, [binary, ...args], { cwd, encoding: 'utf8' });
 }
 
+// Cursors are kept per topic; the most recently changed one belongs to the last acknowledged scan.
+function latestCursor(file, handle) {
+  const topics = jsonRead(fs.readFileSync(file, 'utf8')).peers[handle].topics;
+  return Object.values(topics).sort((a, b) => b.order - a.order)[0];
+}
+
 function save(zone, file, data, body) {
   fs.writeFileSync(path.join(zone, file), renderRecord(data, body));
   const id = data.id;
@@ -211,7 +217,7 @@ test('alignment pages across commits, uses missing-cursor fallback, detects dele
   assert.deepEqual(first.records[0].versions.map(item => item.type), ['commit', 'wip']);
   const sha = repo(peer.zone);
   alignment(own, { ...options, ack: first.id });
-  assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.pending.head, sha);
+  assert.equal(latestCursor(file, 'anna').pending.head, sha);
   const moved = 'requirements/PRD-20261129-0002.md';
   git(peer.zone, ['mv', '--', moved, 'requirements/renamed.md']);
   git(peer.zone, ['rm', '--', 'requirements/PRD-20261129-0003.md']);
@@ -228,8 +234,10 @@ test('alignment pages across commits, uses missing-cursor fallback, detects dele
     }
     alignment(own, { ...options, ack: page.id });
   } while (page.coverage[0].pending);
-  assert.equal(collected.size, 50);
-  assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.seen, sha);
+  // Records without a key, reference or term match for the active topic count as covered but are not shown.
+  assert.ok(page.coverage[0].unmatched > 0);
+  assert.equal(collected.size + page.coverage[0].unmatched, 50);
+  assert.equal(latestCursor(file, 'anna').seen, sha);
   const newer = alignment(own, options);
   assert.equal(newer.coverage[0].mode, 'incremental', JSON.stringify(newer.coverage));
   assert.equal(newer.coverage[0].head, repo(peer.zone));
@@ -299,6 +307,210 @@ test('finding verifies quotes, deduplicates unordered pairs, and respects commit
   git(own.zone, ['add', '--', 'sources', 'decisions', 'findings']);
   git(own.zone, ['commit', '-m', 'Resolve the export format discrepancy']);
   assert.equal(status(own.zone).length, 0);
+  // An unrelated edit elsewhere in a cited record updates revisions without reopening the resolved finding.
+  fs.appendFileSync(file, '\n## Appendix\n\nUnrelated wording fix.\n');
+  git(peer.zone, ['add', '--', relative]);
+  git(peer.zone, ['commit', '-m', 'Unrelated appendix']);
+  const unrelated = planFinding(own, { ...wipInput, evidence: [
+    wipInput.evidence[0], { ...wipInput.evidence[1], revision: repo(peer.zone) },
+  ] }, options);
+  assert.equal(unrelated.action, 'update');
+  assert.equal(unrelated.notify, false);
+  assert.equal(frontMatter(unrelated.target).data.status, 'resolved');
+});
+
+test('reading a peer repo does not run programs from the peer Git config', { skip: process.platform === 'win32' }, () => {
+  const { own, peer, options } = setupDemo();
+  const marker = path.join(parent, 'peer-config-ran-' + process.pid);
+  const program = path.join(parent, 'fake-gpg-' + process.pid + '.sh');
+  fs.writeFileSync(program, '#!/bin/sh\ntouch "' + marker + '"\nexit 1\n', { mode: 0o755 });
+  git(peer.zone, ['config', 'log.showSignature', 'true']);
+  git(peer.zone, ['config', 'gpg.program', program]);
+  git(peer.zone, ['config', 'core.fsmonitor', program]);
+  const head = repo(peer.zone);
+  const tree = git(peer.zone, ['rev-parse', head + '^{tree}']).stdout.trim();
+  const forged = 'tree ' + tree + '\nparent ' + head + '\nauthor A <a@example.test> 1700000000 +0000\n' +
+    'committer A <a@example.test> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nSigned\n';
+  const signed = git(peer.zone, ['hash-object', '-t', 'commit', '-w', '--stdin'], { input: forged }).stdout.trim();
+  git(peer.zone, ['update-ref', 'HEAD', signed]);
+  // Plain Git runs the configured program, which proves the fixture exercises the vector.
+  spawnSync('git', ['-C', peer.zone, 'log', '--format=%H', '--name-status', 'HEAD', '--'], { encoding: 'utf8' });
+  assert.ok(fs.existsSync(marker), 'fixture should trigger gpg.program in plain git log');
+  fs.rmSync(marker);
+  alignment(own, options);
+  search(own, { state: options.state, terms: ['export'] });
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test('alignment covers peer records that do not match the active topic without paging them', () => {
+  const { own, options } = setupDemo();
+  const scan = alignment(own, { ...options, active: { topics: ['unrelated-topic'] } });
+  assert.deepEqual(scan.records, []);
+  assert.equal(scan.coverage[0].pending, 0);
+  assert.equal(scan.coverage[0].unmatched, 50);
+  alignment(own, { ...options, active: { topics: ['unrelated-topic'] }, ack: scan.id });
+  const file = path.join(own.zone, 'context', 'peers-seen.json');
+  assert.equal(latestCursor(file, 'anna').seen, scan.coverage[0].head);
+  // A filtered acknowledgement covers only that topic, so a later scan without a topic starts full coverage.
+  const unfiltered = alignment(own, { state: options.state });
+  assert.equal(unfiltered.coverage[0].mode, 'full');
+  assert.equal(unfiltered.records.length, 10);
+  assert.equal(unfiltered.coverage[0].pending, 40);
+  // A direct related link matches on its own, without an active record ID.
+  const linked = alignment(own, { state: options.state, active: { related: ['anna:PRD-20261129-0001'] } });
+  assert.deepEqual(linked.records.map(item => item.id), ['PRD-20261129-0001']);
+  assert.equal(linked.coverage[0].unmatched, 49);
+});
+
+test('a finding saved with the earlier fingerprint keeps its resolved status', () => {
+  const { own, peer, options } = setupDemo();
+  const relative = 'requirements/PRD-20261129-0001.md';
+  const zones = { yaroslav: own.zone, anna: peer.zone };
+  const entry = (state, quote) => ({ record: state.member.handle + ':PRD-20261129-0001', path: relative,
+    revision: repo(state.zone), locator: 'Requirements', quote });
+  const evidence = [entry(own, 'CSV is the only export format for R1.'), entry(peer, 'XLSX is the only export format for R1.')];
+  const input = { class: 'incompatible_claims', subject: 'r1-export-format', ask: 'anna', question: 'Which format applies?',
+    consequence: 'Two incompatible file formats would be implemented.', evidence };
+  const created = planFinding(own, input, options);
+  applyFinding(created);
+  // Rebuild the subject as the previous build stored it: no version field and a whole-file hash in the digest.
+  const legacy = digest(JSON.stringify(evidence.map(item => {
+    const handle = item.record.split(':')[0];
+    const bytes = git(zones[handle], ['show', item.revision + ':' + item.path]).stdout;
+    const data = frontMatter(bytes).data;
+    return [item.record, [item.quote, data.scope, data.feature, data.release, digest(bytes.replace(/\r\n/g, '\n')), false, false, false]];
+  }).sort((a, b) => a[0].localeCompare(b[0])).map(item => item[1])));
+  const saved = frontMatter(fs.readFileSync(created.file, 'utf8'));
+  const withSubject = fingerprint => renderRecord({ ...saved.data, status: 'resolved', resolution_decision_id: 'DEC-20261129-A021',
+    subjects: { [input.subject]: { fingerprint, revisions: saved.data.subjects[input.subject].revisions } } }, saved.body);
+  atomicWrite(created.file, withSubject(legacy));
+  const replanned = planFinding(own, input, options);
+  assert.equal(replanned.notify, false);
+  const kept = frontMatter(replanned.target).data;
+  assert.equal(kept.status, 'resolved');
+  assert.equal(kept.resolution_decision_id, 'DEC-20261129-A021');
+  assert.equal(kept.subjects[input.subject].fingerprint_version, 2);
+  // An unrelated paragraph committed before the first review after the upgrade: the earlier fingerprint is
+  // rebuilt from the revisions stored with the subject, so the status still holds.
+  atomicWrite(created.file, withSubject(legacy));
+  fs.appendFileSync(path.join(peer.zone, relative), '\n## Appendix\n\nUnrelated paragraph.\n');
+  git(peer.zone, ['add', '--', relative]);
+  git(peer.zone, ['commit', '-m', 'Unrelated appendix before the first review']);
+  const later = { ...input, evidence: [evidence[0], { ...evidence[1], revision: repo(peer.zone) }] };
+  const migrated = planFinding(own, later, options);
+  assert.equal(migrated.notify, false);
+  assert.equal(frontMatter(migrated.target).data.status, 'resolved');
+  assert.equal(frontMatter(migrated.target).data.resolution_decision_id, 'DEC-20261129-A021');
+  // A stored fingerprint that matches neither formula is still treated as changed evidence.
+  atomicWrite(created.file, withSubject('0'.repeat(64)));
+  assert.equal(planFinding(own, input, options).notify, true);
+});
+
+test('a deletion filtered out by another topic is still reported when its own topic returns', () => {
+  const { own, peer, options } = setupDemo();
+  const topicA = { related: ['anna:PRD-20261129-0005'] };
+  const topicB = { topics: ['unrelated-topic'] };
+  const acknowledge = active => {
+    const scan = alignment(own, { state: options.state, active });
+    alignment(own, { state: options.state, active, ack: scan.id });
+    return scan;
+  };
+  assert.deepEqual(acknowledge(topicA).records.map(item => item.id), ['PRD-20261129-0005']);
+  git(peer.zone, ['rm', '-q', '--', 'requirements/PRD-20261129-0005.md']);
+  git(peer.zone, ['commit', '-m', 'Remove a requirement']);
+  assert.deepEqual(acknowledge(topicB).records, []);
+  const back = alignment(own, { state: options.state, active: topicA });
+  assert.equal(back.coverage[0].mode, 'incremental');
+  assert.deepEqual(back.records.map(item => [item.id, item.versions.map(version => version.type)]),
+    [['PRD-20261129-0005', ['deleted']]]);
+});
+
+test('legacy finding migration reads YAML-era revisions and follows renamed evidence', () => {
+  const { own, peer, options } = setupDemo();
+  const relative = 'requirements/PRD-20261129-0001.md';
+  git(peer.zone, ['add', '--', relative]);
+  git(peer.zone, ['commit', '-m', 'Save the draft']);
+  const ownRev = repo(own.zone);
+  const ownBytes = git(own.zone, ['show', ownRev + ':' + relative]).stdout;
+  const quotes = { yaroslav: 'CSV is the only export format for R1.', anna: 'XLSX is the only export format for R1.' };
+  const input = (annaPath, annaRev) => ({ class: 'incompatible_claims', subject: 'r1-export-format', ask: 'anna',
+    question: 'Which format applies?', consequence: 'Two incompatible file formats would be implemented.', evidence: [
+      { record: 'yaroslav:PRD-20261129-0001', path: relative, revision: ownRev, locator: 'Requirements', quote: quotes.yaroslav },
+      { record: 'anna:PRD-20261129-0001', path: annaPath, revision: annaRev, locator: 'Requirements', quote: quotes.anna },
+    ] });
+  const created = planFinding(own, input(relative, repo(peer.zone)), options);
+  applyFinding(created);
+  const saved = frontMatter(fs.readFileSync(created.file, 'utf8'));
+  const file = path.join(peer.zone, relative);
+  const original = frontMatter(fs.readFileSync(file, 'utf8'));
+  // The earlier serializer single-quoted a scope containing an apostrophe and a colon, doubling the apostrophe.
+  const data = { ...original.data, scope: "customer's export: internal" };
+  const { body } = original;
+  const json = renderRecord(data, body);
+  const ownData = frontMatter(ownBytes).data;
+  // Store the subject as the previous build did: no version field, whole-file hashes, record order anna then
+  // yaroslav. The scope keys come from the metadata that build read.
+  const legacySubject = (annaRev, annaBytes) => {
+    const fingerprint = digest(JSON.stringify([
+      [quotes.anna, data.scope, data.feature, data.release, annaBytes],
+      [quotes.yaroslav, ownData.scope, ownData.feature, ownData.release, ownBytes],
+    ].map(([quote, scope, feature, release, bytes]) => [quote, scope, feature, release, digest(bytes.replace(/\r\n/g, '\n')), false, false, false])));
+    atomicWrite(created.file, renderRecord({ ...saved.data, status: 'resolved', resolution_decision_id: 'DEC-20261129-A031',
+      subjects: { 'r1-export-format': { fingerprint, revisions: [annaRev, ownRev] } } }, saved.body));
+  };
+  // A revision from the YAML build, followed by the JSON migration commit.
+  const yaml = '---\nid: ' + data.id + '\nkind: ' + data.kind + "\nscope: '" + data.scope.replaceAll("'", "''") + "'\nfeature: \"" + data.feature +
+    '"\nrelease: ' + data.release + '\n---\n' + body;
+  fs.writeFileSync(file, yaml);
+  git(peer.zone, ['commit', '-qam', 'YAML build revision']);
+  const yamlRev = repo(peer.zone);
+  fs.writeFileSync(file, json);
+  git(peer.zone, ['commit', '-qam', 'Convert metadata to JSON']);
+  legacySubject(yamlRev, yaml);
+  const afterMigration = planFinding(own, input(relative, repo(peer.zone)), options);
+  assert.equal(afterMigration.notify, false);
+  assert.equal(frontMatter(afterMigration.target).data.status, 'resolved');
+  // A rename plus an unrelated paragraph before the first review: the earlier path is found by the stable ID.
+  const migratedRev = repo(peer.zone);
+  legacySubject(migratedRev, json);
+  const renamed = 'requirements/renamed-export.md';
+  git(peer.zone, ['mv', '--', relative, renamed]);
+  fs.appendFileSync(path.join(peer.zone, renamed), '\n## Appendix\n\nUnrelated paragraph.\n');
+  git(peer.zone, ['commit', '-qam', 'Rename and extend the requirement']);
+  const afterRename = planFinding(own, input(renamed, repo(peer.zone)), options);
+  assert.equal(afterRename.notify, false);
+  assert.equal(frontMatter(afterRename.target).data.status, 'resolved');
+  assert.equal(frontMatter(afterRename.target).data.resolution_decision_id, 'DEC-20261129-A031');
+});
+
+test('an in-progress scan from the earlier cursor format resumes under its own topic', () => {
+  const { own, options } = setupDemo();
+  const file = path.join(own.zone, 'context', 'peers-seen.json');
+  const first = alignment(own, options);
+  assert.ok(first.coverage[0].pending > 0);
+  alignment(own, { ...options, ack: first.id });
+  const [cursor] = Object.values(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.topics);
+  const shown = new Set(first.records.map(item => item.id));
+  // The earlier build kept the topic of a first partial scan only in pending.topic.
+  atomicWrite(file, jsonWrite({ schema_version: 1, peers: { anna: { wip: cursor.wip, pending: cursor.pending } } }));
+  const resumed = alignment(own, options);
+  assert.equal(resumed.records.length, 10);
+  assert.ok(resumed.records.every(item => !shown.has(item.id)));
+  // A completed cursor for another topic sits beside the scan in progress.
+  atomicWrite(file, jsonWrite({ schema_version: 1, peers: { anna: {
+    seen: cursor.pending.head, topic: 'another-topic', wip: cursor.wip, pending: cursor.pending,
+  } } }));
+  assert.deepEqual(alignment(own, options).records.map(item => item.id), resumed.records.map(item => item.id));
+});
+
+test('search and alignment keep working for remaining members after a peer is archived', () => {
+  const { sample, own, options } = setupDemo();
+  const manifest = manifestAt(sample.root);
+  applyOffboard(sample.root, manifest, offboardPlan(sample.root, manifest, 'anna', 'yaroslav'));
+  const remaining = ownZone(own.zone);
+  const found = search(remaining, { state: options.state, terms: ['export'] });
+  assert.ok(found.results.some(item => item.handle === 'anna'));
+  assert.deepEqual(alignment(remaining, options).coverage, []);
 });
 
 test('upgrade preserves author text and reports a modified managed block', () => {
