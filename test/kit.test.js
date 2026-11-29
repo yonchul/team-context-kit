@@ -425,6 +425,81 @@ test('a deletion filtered out by another topic is still reported when its own to
     [['PRD-20261129-0005', ['deleted']]]);
 });
 
+test('legacy finding migration reads YAML-era revisions and follows renamed evidence', () => {
+  const { own, peer, options } = setupDemo();
+  const relative = 'requirements/PRD-20261129-0001.md';
+  git(peer.zone, ['add', '--', relative]);
+  git(peer.zone, ['commit', '-m', 'Save the draft']);
+  const ownRev = repo(own.zone);
+  const ownBytes = git(own.zone, ['show', ownRev + ':' + relative]).stdout;
+  const quotes = { yaroslav: 'CSV is the only export format for R1.', anna: 'XLSX is the only export format for R1.' };
+  const input = (annaPath, annaRev) => ({ class: 'incompatible_claims', subject: 'r1-export-format', ask: 'anna',
+    question: 'Which format applies?', consequence: 'Two incompatible file formats would be implemented.', evidence: [
+      { record: 'yaroslav:PRD-20261129-0001', path: relative, revision: ownRev, locator: 'Requirements', quote: quotes.yaroslav },
+      { record: 'anna:PRD-20261129-0001', path: annaPath, revision: annaRev, locator: 'Requirements', quote: quotes.anna },
+    ] });
+  const created = planFinding(own, input(relative, repo(peer.zone)), options);
+  applyFinding(created);
+  const saved = frontMatter(fs.readFileSync(created.file, 'utf8'));
+  const file = path.join(peer.zone, relative);
+  const json = fs.readFileSync(file, 'utf8');
+  const { data, body } = frontMatter(json);
+  const ownData = frontMatter(ownBytes).data;
+  // Store the subject as the previous build did: no version field, whole-file hashes, record order anna then
+  // yaroslav. The scope keys come from the metadata that build read.
+  const legacySubject = (annaRev, annaBytes) => {
+    const fingerprint = digest(JSON.stringify([
+      [quotes.anna, data.scope, data.feature, data.release, annaBytes],
+      [quotes.yaroslav, ownData.scope, ownData.feature, ownData.release, ownBytes],
+    ].map(([quote, scope, feature, release, bytes]) => [quote, scope, feature, release, digest(bytes.replace(/\r\n/g, '\n')), false, false, false])));
+    atomicWrite(created.file, renderRecord({ ...saved.data, status: 'resolved', resolution_decision_id: 'DEC-20261129-A031',
+      subjects: { 'r1-export-format': { fingerprint, revisions: [annaRev, ownRev] } } }, saved.body));
+  };
+  // A revision from the YAML build, followed by the JSON migration commit.
+  const yaml = '---\nid: ' + data.id + '\nkind: ' + data.kind + '\nscope: ' + data.scope + '\nfeature: "' + data.feature +
+    '"\nrelease: ' + data.release + '\n---\n' + body;
+  fs.writeFileSync(file, yaml);
+  git(peer.zone, ['commit', '-qam', 'YAML build revision']);
+  const yamlRev = repo(peer.zone);
+  fs.writeFileSync(file, json);
+  git(peer.zone, ['commit', '-qam', 'Convert metadata to JSON']);
+  legacySubject(yamlRev, yaml);
+  const afterMigration = planFinding(own, input(relative, repo(peer.zone)), options);
+  assert.equal(afterMigration.notify, false);
+  assert.equal(frontMatter(afterMigration.target).data.status, 'resolved');
+  // A rename plus an unrelated paragraph before the first review: the earlier path is found by the stable ID.
+  const migratedRev = repo(peer.zone);
+  legacySubject(migratedRev, json);
+  const renamed = 'requirements/renamed-export.md';
+  git(peer.zone, ['mv', '--', relative, renamed]);
+  fs.appendFileSync(path.join(peer.zone, renamed), '\n## Appendix\n\nUnrelated paragraph.\n');
+  git(peer.zone, ['commit', '-qam', 'Rename and extend the requirement']);
+  const afterRename = planFinding(own, input(renamed, repo(peer.zone)), options);
+  assert.equal(afterRename.notify, false);
+  assert.equal(frontMatter(afterRename.target).data.status, 'resolved');
+  assert.equal(frontMatter(afterRename.target).data.resolution_decision_id, 'DEC-20261129-A031');
+});
+
+test('an in-progress scan from the earlier cursor format resumes under its own topic', () => {
+  const { own, options } = setupDemo();
+  const file = path.join(own.zone, 'context', 'peers-seen.json');
+  const first = alignment(own, options);
+  assert.ok(first.coverage[0].pending > 0);
+  alignment(own, { ...options, ack: first.id });
+  const [cursor] = Object.values(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.topics);
+  const shown = new Set(first.records.map(item => item.id));
+  // The earlier build kept the topic of a first partial scan only in pending.topic.
+  atomicWrite(file, jsonWrite({ schema_version: 1, peers: { anna: { wip: cursor.wip, pending: cursor.pending } } }));
+  const resumed = alignment(own, options);
+  assert.equal(resumed.records.length, 10);
+  assert.ok(resumed.records.every(item => !shown.has(item.id)));
+  // A completed cursor for another topic sits beside the scan in progress.
+  atomicWrite(file, jsonWrite({ schema_version: 1, peers: { anna: {
+    seen: cursor.pending.head, topic: 'another-topic', wip: cursor.wip, pending: cursor.pending,
+  } } }));
+  assert.deepEqual(alignment(own, options).records.map(item => item.id), resumed.records.map(item => item.id));
+});
+
 test('search and alignment keep working for remaining members after a peer is archived', () => {
   const { sample, own, options } = setupDemo();
   const manifest = manifestAt(sample.root);
