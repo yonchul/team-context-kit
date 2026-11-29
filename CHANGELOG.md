@@ -7,3 +7,10 @@
 - Review saved peer records and Git revisions with resumable coverage. Validate finding quotations and preserve one finding per record pair.
 - Preview managed Markdown upgrades and support a checklist-driven SharePoint pilot and recovery procedure.
 - Use JSON for kit configuration, state, and record metadata, with zero npm dependencies. Include a one-time converter for existing YAML zones.
+
+### Fixed
+
+- Reading a peer's Git history no longer runs a `gpg.program` from the peer's `.git/config` (`log.showSignature` is disabled), and `status` ignores submodules.
+- With an active topic, alignment counts peer records that match no key, reference or term as covered (`coverage.unmatched`) instead of paging every peer record.
+- Search, alignment and finding checks keep working for remaining members after a peer is archived.
+- A finding no longer reopens when an unrelated section of a cited record changes; only the cited passage, scope keys and draft or deletion state are material.

@@ -228,7 +228,9 @@ test('alignment pages across commits, uses missing-cursor fallback, detects dele
     }
     alignment(own, { ...options, ack: page.id });
   } while (page.coverage[0].pending);
-  assert.equal(collected.size, 50);
+  // Records without a key, reference or term match for the active topic count as covered but are not shown.
+  assert.ok(page.coverage[0].unmatched > 0);
+  assert.equal(collected.size + page.coverage[0].unmatched, 50);
   assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.seen, sha);
   const newer = alignment(own, options);
   assert.equal(newer.coverage[0].mode, 'incremental', JSON.stringify(newer.coverage));
@@ -299,6 +301,60 @@ test('finding verifies quotes, deduplicates unordered pairs, and respects commit
   git(own.zone, ['add', '--', 'sources', 'decisions', 'findings']);
   git(own.zone, ['commit', '-m', 'Resolve the export format discrepancy']);
   assert.equal(status(own.zone).length, 0);
+  // An unrelated edit elsewhere in a cited record updates revisions without reopening the resolved finding.
+  fs.appendFileSync(file, '\n## Appendix\n\nUnrelated wording fix.\n');
+  git(peer.zone, ['add', '--', relative]);
+  git(peer.zone, ['commit', '-m', 'Unrelated appendix']);
+  const unrelated = planFinding(own, { ...wipInput, evidence: [
+    wipInput.evidence[0], { ...wipInput.evidence[1], revision: repo(peer.zone) },
+  ] }, options);
+  assert.equal(unrelated.action, 'update');
+  assert.equal(unrelated.notify, false);
+  assert.equal(frontMatter(unrelated.target).data.status, 'resolved');
+});
+
+test('reading a peer repo does not run programs from the peer Git config', { skip: process.platform === 'win32' }, () => {
+  const { own, peer, options } = setupDemo();
+  const marker = path.join(parent, 'peer-config-ran-' + process.pid);
+  const program = path.join(parent, 'fake-gpg-' + process.pid + '.sh');
+  fs.writeFileSync(program, '#!/bin/sh\ntouch "' + marker + '"\nexit 1\n', { mode: 0o755 });
+  git(peer.zone, ['config', 'log.showSignature', 'true']);
+  git(peer.zone, ['config', 'gpg.program', program]);
+  git(peer.zone, ['config', 'core.fsmonitor', program]);
+  const head = repo(peer.zone);
+  const tree = git(peer.zone, ['rev-parse', head + '^{tree}']).stdout.trim();
+  const forged = 'tree ' + tree + '\nparent ' + head + '\nauthor A <a@example.test> 1700000000 +0000\n' +
+    'committer A <a@example.test> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nSigned\n';
+  const signed = git(peer.zone, ['hash-object', '-t', 'commit', '-w', '--stdin'], { input: forged }).stdout.trim();
+  git(peer.zone, ['update-ref', 'HEAD', signed]);
+  // Plain Git runs the configured program, which proves the fixture exercises the vector.
+  spawnSync('git', ['-C', peer.zone, 'log', '--format=%H', '--name-status', 'HEAD', '--'], { encoding: 'utf8' });
+  assert.ok(fs.existsSync(marker), 'fixture should trigger gpg.program in plain git log');
+  fs.rmSync(marker);
+  alignment(own, options);
+  search(own, { state: options.state, terms: ['export'] });
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test('alignment covers peer records that do not match the active topic without paging them', () => {
+  const { own, options } = setupDemo();
+  const scan = alignment(own, { ...options, active: { topics: ['unrelated-topic'] } });
+  assert.deepEqual(scan.records, []);
+  assert.equal(scan.coverage[0].pending, 0);
+  assert.equal(scan.coverage[0].unmatched, 50);
+  alignment(own, { ...options, active: { topics: ['unrelated-topic'] }, ack: scan.id });
+  const file = path.join(own.zone, 'context', 'peers-seen.json');
+  assert.equal(jsonRead(fs.readFileSync(file, 'utf8')).peers.anna.seen, scan.coverage[0].head);
+});
+
+test('search and alignment keep working for remaining members after a peer is archived', () => {
+  const { sample, own, options } = setupDemo();
+  const manifest = manifestAt(sample.root);
+  applyOffboard(sample.root, manifest, offboardPlan(sample.root, manifest, 'anna', 'yaroslav'));
+  const remaining = ownZone(own.zone);
+  const found = search(remaining, { state: options.state, terms: ['export'] });
+  assert.ok(found.results.some(item => item.handle === 'anna'));
+  assert.deepEqual(alignment(remaining, options).coverage, []);
 });
 
 test('upgrade preserves author text and reports a modified managed block', () => {
