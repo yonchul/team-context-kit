@@ -123,6 +123,7 @@ Members work in chat. They ask Copilot to resume their handoff, capture a meetin
 | [Daily work](docs/daily-work.md) | Sessions, capture, comparison, decisions, skills, archive, file layout. |
 | [Records and evidence](docs/records.md) | Record format, lifecycle, findings, migration and import. |
 | [Command reference](docs/commands.md) | Every `ctx` command. Run `ctx --help` for all flags. |
+| [Connect OneDrive](docs/onedrive.md) | Sync the team library on a corporate Mac, Windows or a virtual desktop. |
 | [SharePoint pilot](docs/pilot.md) | Library permissions, device and Copilot checks, sync recovery, offboarding. |
 | [Demo and training](docs/training.md) | The synthetic demo and a 45–60 minute practice session. |
 | [Troubleshooting](docs/troubleshooting.md) | Common symptoms and what to check. |

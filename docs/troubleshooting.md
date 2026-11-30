@@ -2,6 +2,7 @@
 
 | Symptom | Check |
 | --- | --- |
+| OneDrive does not sync, or the library folder is missing | Follow [Connect OneDrive](onedrive.md#troubleshooting) for Mac, Windows and VDI. |
 | The kit cannot find the team or member | Run from the personal zone or supply the actual synced team path through `--root` and the member's `--handle`. Compare with `manifest.json`. |
 | The peer map is missing or points to an old path | Rerun join from the current synced root and use the same `CTX_STATE_DIR` as the workspace. |
 | A peer note is missing or marked unknown | Check library permissions, local availability, and OneDrive status. An unavailable Git copy or unopened placeholder can leave coverage incomplete. |

@@ -23,7 +23,7 @@ There is one command per role. Each command asks plain questions and shows a fra
 
 *Administrator, once.*
 
-1. **SharePoint only:** create a dedicated document library on the team site, give the project group Read, and sync the library with OneDrive. [SharePoint setup checklist](pilot.md#establish-the-library)
+1. **SharePoint only:** create a dedicated document library on the team site, give the project group Read, and sync the library with OneDrive. [SharePoint setup checklist](pilot.md#establish-the-library) · [Connect OneDrive on Mac, Windows or VDI](onedrive.md)
 2. Open a terminal in the folder where the team folder should go: the synced library for SharePoint, or any folder for a local test.
 
    ```sh
@@ -80,7 +80,7 @@ Running init again for the same team only adds missing files and keeps existing 
 
 2. Press Enter at **Add a teammate?** and answer the questions: full name, work email, role, and the short name of their folder. Press Enter to accept the suggested short name.
 3. Check the summary and press Enter. The kit creates `members/<short-name>/`.
-4. **SharePoint only:** open `members/<short-name>` in SharePoint, choose **Manage access**, stop inheriting permissions, keep the project group Read and give the new person **Contribute**. The kit prints this step with the exact account.
+4. **SharePoint only:** open `members/<short-name>` in SharePoint, choose **Manage access**, stop inheriting permissions, keep the project group Read and give the new person **Contribute**. The kit prints this step with the exact account. Do not skip it: the kit cannot set SharePoint permissions, and without Contribute the person can read but cannot save anything, even in their own folder.
 5. Send the person the message the kit prints. It tells them which folder to open and to run `ctx join`.
 6. Answer **Add another teammate?** with `y` to continue or `n` to finish.
 
@@ -91,7 +91,7 @@ After the new person joins, every existing member runs `ctx join` once more in t
 *Every member, once per computer.*
 
 1. [Install the kit](../README.md#install).
-2. **SharePoint only:** sign in to OneDrive with your work account and sync the team library. Right-click your folder `members/<your-short-name>`, choose **Always keep on this device**, and wait until OneDrive shows **Up to date**.
+2. **SharePoint only:** sign in to OneDrive with your work account and sync the team library. Right-click your folder `members/<your-short-name>`, choose **Always keep on this device**, and wait until OneDrive shows **Up to date**. Step-by-step for a corporate Mac, Windows and VDI: [Connect OneDrive](onedrive.md).
 3. Open a terminal in your folder and run:
 
    ```sh
