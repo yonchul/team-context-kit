@@ -1,8 +1,17 @@
 {
   "name": "team-context-kit",
   "version": "1.0.0-beta.1",
-  "description": "Personal project context zones for SharePoint, OneDrive and VS Code",
-  "license": "UNLICENSED",
+  "description": "Shared project memory for teams that work with AI assistants: personal Markdown and Git zones, conflict detection and verified decisions",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yonchul/team-context-kit.git"
+  },
+  "homepage": "https://github.com/yonchul/team-context-kit#readme",
+  "bugs": {
+    "url": "https://github.com/yonchul/team-context-kit/issues"
+  },
+  "keywords": ["ai", "copilot", "team", "context", "markdown", "git", "sharepoint", "requirements", "decisions"],
   "bin": {
     "ctx": "bin/ctx.js"
   },
@@ -16,7 +25,10 @@
     "fixtures",
     "docs",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "LICENSE"
   ],
   "scripts": {
     "test": "node --test",

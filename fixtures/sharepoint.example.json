@@ -19,7 +19,7 @@
   "decision_authorities": [
     {
       "scope": "export-r1",
-      "responsible": "yaroslav",
+      "responsible": "ben",
       "delegation": "Approve requirements for R1 export in the approved work item",
       "canonical_source": "Work Item AB#42 with revision and exact approval comment"
     }

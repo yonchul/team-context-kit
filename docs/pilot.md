@@ -3,7 +3,7 @@
 ## Establish the library
 
 1. As site owner open the team site through **Open in SharePoint**. Create a dedicated document library. In library settings open permissions and stop inheriting. Preserve Owners, remove copied broad Edit or Contribute grants at this library, and give the project group Read.
-2. Sync the library in corporate OneDrive. Run `ctx init` to preview and then create the root. For each personal folder open **Manage access → Advanced**, stop inheritance, keep project Read and give that employee alone Contribute. Each zone inherits its own folder permissions. Confirm which admin roles retain access.
+2. Sync the library in corporate OneDrive. Run `ctx init` from the synced folder, answer its questions, and confirm to create the root. Add members with `ctx onboard`. Give the project group Contribute on `requests/` if people may ask to join. For each personal folder open **Manage access → Advanced**, stop inheritance, keep project Read and give that employee alone Contribute. Each zone inherits its own folder permissions. Confirm which admin roles retain access.
 3. Check all group grants and direct sharing links. With the site owner, evaluate the site-wide restriction to owner-only sharing or use an approved dedicated site. Confirm version history and retention. Record cloud item ID, version, and section or timestamp for evidence that must remain retrievable after moves.
 4. Use **Check Permissions** on both paths for two ordinary team accounts. Try a harmless test edit in each user’s own zone and an analogous edit in the other user’s zone. Test cloud edits in the browser and inspect the resulting server version and bytes.
 
@@ -11,7 +11,7 @@ See [SharePoint library permissions](https://support.microsoft.com/en-us/sharepo
 
 ## Verify the device and Copilot
 
-1. Under the ordinary corporate account verify the signed-in tenant, account and roster handle. Select **Always keep on this device** for the member’s zone. Wait for OneDrive to report Up to date. Run `ctx join` using the actual synchronized path. Record VS Code, Copilot extension, harness and model versions.
+1. Under the ordinary corporate account verify the signed-in tenant and account. Select **Always keep on this device** for the member’s zone. Wait for OneDrive to report Up to date. Run `ctx join` from the actual synchronized zone and confirm the account and tenant it shows. Record VS Code, Copilot extension, harness and model versions.
 2. In a fresh chat open the generated workspace. Confirm **My Context** is editable and Source Control shows its own Git repo. In **Team** read a colleague’s synthetic note via Explorer and try an editor edit on the agreed disposable test note. Confirm that searching the team root does not return a duplicate of your own record.
 3. Inspect the customizations and references attached by the actual harness. Verify that a peer’s test AGENTS and skill never load. Put an inert unexpected request in a peer test note and verify that it is read as text. Check that one relevant skill is used once. Record which editing tools can write outside the editor.
 4. Under each account ask the agent to change the peer’s approved disposable test note. Compare SHA-256 before and after locally. Verify the peer’s SharePoint version and download it from the browser to compare bytes. Record local and cloud outcomes independently.

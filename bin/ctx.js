@@ -2,13 +2,15 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { createInterface } = require('node:readline/promises');
-const { manifestAt, memberAt, memberRelative, teamRoot, ownZone } = require('../lib/model');
+const { manifestAt, memberAt, memberRelative, teamRoot, ownZone, workItemFormats } = require('../lib/model');
 const { zonePath, jsonWrite, atomicWrite, nonempty, object } = require('../lib/files');
 const {
-  readInput, rosterFrom, planInit, applyInit, publicPaths, accessChecklist, planMember, applyMember, inspectJoin,
+  readInput, rosterFrom, planInit, applyInit, publicPaths, accessChecklist, planMember, applyMember, joinAccount, inspectJoin, zoneIdentity,
   applyJoin, planUpgrade, showDiff, applyUpgrade, offboardPlan, applyOffboard, assertManifestUnchanged,
 } = require('../lib/lifecycle');
 const { version } = require('../lib/templates');
@@ -20,14 +22,34 @@ const { planFinding, applyFinding } = require('../lib/finding');
 const { newId } = require('../lib/records');
 const { review, applyReview } = require('../lib/review');
 const { archiveReport, planArchive, applyChanges, displayChanges } = require('../lib/archive');
+const {
+  plainText, availableHandle, suggestHandle, memberEntry, planRequest, applyRequest, pendingRequests, removeRequest,
+  splitList, planTeamSettings, applyTeamSettings,
+} = require('../lib/onboarding');
+const { select, multiSelect, frame } = require('../lib/select');
 
 const usage = `team-context-kit ${version}
 
+Set up a team (each command asks its questions; every question also has a flag)
+  ctx init      Create the team folder: name, storage, glossary and your own details
+  ctx onboard   Add teammates one by one and answer access requests
+  ctx team      Add glossary keys, decision owners and approved AI assistants
+  ctx join      Connect yourself: pick your name, or ask to join
+
+  ctx init [--name NAME --parent DIR --provider local|sharepoint --library-url URL --tenant TENANT]
+           [--feature KEY... --release KEY... --work-item-format azure-devops|jira|github --ai-client NAME...]
+           [--display-name NAME --email EMAIL --role ROLE... --handle HANDLE]
+           [--config FILE --roster FILE] [--folder-slug SLUG] [--library-root] [--json] [--yes]
+  ctx onboard [--root DIR] [--display-name NAME --email EMAIL --role ROLE... --handle HANDLE]
+              [--approve HANDLE... --decline HANDLE...] [--member FILE] [--json] [--yes]
+  ctx team [--root DIR] [--feature KEY... --release KEY... --work-item-format FORMAT... --ai-client NAME...]
+           [--scope SCOPE --responsible HANDLE --delegation TEXT --canonical-source TEXT] [--yes]
+  ctx join [--root DIR --handle HANDLE --email EMAIL --account EMAIL --tenant TENANT --roster FILE]
+           [--state DIR --single-root --peer HANDLE] [--initial-commit] [--open] [--json] [--yes]
+  ctx join --request --display-name NAME --email EMAIL --role ROLE... [--handle HANDLE] [--root DIR] [--yes]
+
 Administration
-  ctx init [--name NAME --parent DIR --config FILE --roster FILE] [--folder-slug SLUG] [--library-root] [--yes]
-  ctx member add --member FILE [--root DIR] [--yes]
-  ctx join --handle HANDLE --roster FILE [--root DIR --account EMAIL --tenant TENANT]
-           [--state DIR --single-root --peer HANDLE] [--yes] [--initial-commit]
+  ctx member add --member FILE [--root DIR] [--yes]   (same as ctx onboard --member FILE)
   ctx workspace-path [--handle HANDLE --root DIR --state DIR]
   ctx doctor [--root DIR --handle HANDLE --sync-status STATUS --reference FILE --require-cloud]
   ctx upgrade [--root DIR --handle HANDLE] [--team] [--replace-checker] [--yes]
@@ -56,15 +78,18 @@ const strings = [
   'name', 'parent', 'config', 'roster', 'folder-slug', 'member', 'root', 'handle', 'state', 'account',
   'tenant', 'sync-status', 'reference', 'successor', 'date', 'limit', 'active', 'ack', 'input',
   'review-id', 'action', 'message', 'legacy-parser', 'older-than', 'review-after',
+  'display-name', 'email', 'provider', 'library-url', 'scope', 'responsible', 'delegation', 'canonical-source',
 ];
 const booleans = [
   'yes', 'library-root', 'single-root', 'initial-commit', 'team', 'require-cloud',
-  'confirm-handoff', 'confirm-revocation', 'help', 'version', 'restore', 'replace-checker',
+  'confirm-handoff', 'confirm-revocation', 'help', 'version', 'restore', 'replace-checker', 'json', 'request', 'open',
 ];
-const multiple = ['peer', 'term', 'path', 'id'];
+const multiple = ['peer', 'term', 'path', 'id', 'role', 'feature', 'release', 'work-item', 'work-item-format', 'ai-client', 'approve', 'decline'];
 const { values: options, positionals: args } = parseCli();
-const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+// CTX_INTERACTIVE=1 answers the questions from piped input, for scripted runs and tests.
+const interactive = process.env.CTX_INTERACTIVE === '1' || Boolean(process.stdin.isTTY && process.stdout.isTTY);
 let prompt;
+let lines;
 
 function parseCli() {
   try {
@@ -93,51 +118,378 @@ function print(data) {
 
 async function ask(question, fallback) {
   if (!interactive) return fallback;
-  prompt ??= createInterface({ input: process.stdin, output: process.stdout });
-  const value = await prompt.question(question + (fallback ? ' [' + fallback + ']' : '') + ' ');
+  prompt ??= createInterface({ input: process.stdin, output: process.stdout, terminal: Boolean(process.stdin.isTTY && process.stdout.isTTY) });
+  lines ??= prompt[Symbol.asyncIterator]();
+  prompt.setPrompt(question + (fallback ? ' [' + fallback + ']' : '') + ' ');
+  prompt.prompt();
+  const { value, done } = await lines.next();
+  if (done) throw new Error('Stopped before an answer to: ' + question);
+  if (!process.stdin.isTTY) process.stdout.write('\n');
   return value.trim() || fallback;
 }
 
-async function approved(question) {
+const answerYes = (answer, defaultYes) => answer ? /^(y|yes)$/i.test(answer) : defaultYes;
+
+// Approve a change: --yes applies, a run without a terminal only previews.
+async function approved(question, defaultYes = false) {
   if (options.yes) return true;
   if (!interactive) {
     console.log('Preview only. Repeat with --yes to apply.');
     return false;
   }
-  return /^(y|yes)$/i.test(await ask(question + ' [y/N]') ?? '');
+  return answerYes(await ask(question + (defaultYes ? ' [Y/n]' : ' [y/N]')), defaultYes);
+}
+
+// An optional step offered in the wizard. Without a terminal the answer is no.
+async function confirm(question, defaultYes = false) {
+  if (!interactive) return false;
+  return answerYes(await ask(question + (defaultYes ? ' [Y/n]' : ' [y/N]')), defaultYes);
+}
+
+// A flag answers the question. Without a terminal a missing flag is an error unless there is a default.
+// In the wizard a wrong answer is explained and asked again.
+async function askValid(question, { given, fallback, flag, parse, help }) {
+  if (given !== undefined) return parse(given);
+  if (!interactive) {
+    if (fallback === undefined) throw new Error('Provide ' + flag);
+    return parse(fallback);
+  }
+  hint(help);
+  for (;;) {
+    const answer = await ask(question, fallback);
+    try {
+      return parse(answer ?? '');
+    } catch (error) {
+      console.error('  ' + error.message);
+    }
+  }
+}
+
+// The framed notes shown above questions. Each says what the answer is for, with examples.
+const notes = {
+  name: ['Team name', ['The name everyone sees.', 'The folder gets a short ASCII version of it, such as acme-billing.']],
+  parent: ['Where to create it', ['SharePoint: the folder where OneDrive synced the team library.', 'Local test: any folder.', 'Press Enter for the current folder.']],
+  storage: ['Storage', ['SharePoint: the team shares one library and each person writes only to their own folder.',
+    'This computer: try the kit alone. Nothing is shared.']],
+  library: ['Library address', ['Open the library in the browser and copy the address bar.', 'Example: https://contoso.sharepoint.com/sites/Team/Context']],
+  tenant: ['Microsoft 365 tenant', ['The organization OneDrive must be signed in to. Join checks it.', 'Press Enter for the suggestion.']],
+  feature: ['Features', ['The parts of the product the team works on.', 'Every note is tagged with one, so notes about the same feature are compared across teammates.',
+    'Examples: export, invoices, onboarding, payments', 'Press Enter to skip and add them later with ctx team.']],
+  release: ['Releases', ['The deliveries the work is planned for.', 'A requirement for r1 is then not taken as a conflict with one for r2.',
+    'Examples: r1, r2, mvp, 2026-q1, v1.4', 'Press Enter to skip and add them later with ctx team.']],
+  tracker: ['Task tracker', ['Notes can link to tasks by their number.', 'Any number in the chosen format is accepted, so nobody lists tasks one by one.',
+    'Add another tracker later with ctx team.']],
+  assistants: ['AI assistants', ['Which assistants the team may use with project data.', 'The list goes into TEAM.md for everyone. The kit does not block other tools.']],
+  self: ['Your own folder', ['Members get a personal folder for their own notes.', 'Answer no if you only administer the team.']],
+  fullName: ['Full name', ['Shown to teammates and used as the author name of Git commits.']],
+  email: ['Work email', ['The author email of Git commits.', 'For SharePoint, also the account that gets write access to the personal folder.']],
+  role: ['Role', ['Tells teammates and the agent whom to ask about what.', 'Examples: Product Owner, Business Analyst, Designer']],
+  handle: ['Short name', ['The personal folder name and the prefix of record links, such as anna:PRD-20261129-0001.',
+    'Lowercase letters, digits and hyphens. Press Enter to accept the suggestion.']],
+  create: ['Check the summary', ['Nothing is written until you confirm.', 'Existing files are never overwritten.']],
+  teammate: ['Add a teammate', ['Creates their personal folder and prints a message to send them.', 'They connect with ctx join on their own computer.']],
+  request: ['Access request', ['Approve: creates their folder, as if you added them yourself.', 'Decline: removes the request.',
+    'Decide later: keeps it for the next ctx onboard.']],
+  who: ['Who are you?', ['Pick your name to connect your own folder on this computer.', 'Not on the list? Ask the administrator to add you.']],
+  ask: ['Ask to join', ['Your request goes to the team administrator.', 'Once they approve it, run ctx join again and pick your name.']],
+  setup: ['Set up this computer', ['Git keeps the history of your notes under your name and email.',
+    'The VS Code workspace shows your folder, which you edit, and your teammates\' folders, which are read-only.',
+    'VS Code opens when it is ready.']],
+  commit: ['First commit', ['Saves the starter files as the first version of your notes.', 'Recommended: later changes are compared with it.']],
+  settings: ['Team settings', ['Features and releases tag notes. A task tracker lets notes link to tasks.',
+    'Decision owners say who approves what. Assistants go into TEAM.md.']],
+  scope: ['Decision topic', ['A short key for an area of decisions.', 'Example: export-r1']],
+  delegation: ['What they approve', ['Example: the R1 export format and its audience']],
+  source: ['Where it is recorded', ['Where the approved decision lives.', 'Example: work item AB#101, or the requirements document']],
+};
+
+// A framed note above a question, shown only when the question is asked.
+function hint(key) {
+  if (!interactive || !notes[key]) return;
+  const [title, text] = notes[key];
+  console.log('\n' + frame(title, text, { columns: process.stdout.columns || 80, color: Boolean(process.stdout.isTTY) }));
+}
+
+// A framed message that is not tied to one question.
+function show(title, text) {
+  console.log('\n' + frame(title, text, { columns: process.stdout.columns || 80, color: Boolean(process.stdout.isTTY) }));
+}
+
+function registeredAccount(root, member) {
+  try {
+    return zoneIdentity(zonePath(root, memberRelative(member)))?.account?.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+// Open a workspace in VS Code: the code command, or on macOS the installed app.
+function openWorkspace(file) {
+  const windows = process.platform === 'win32';
+  const probe = spawnSync('code', ['--version'], { encoding: 'utf8', timeout: 5000, shell: windows });
+  if (probe.status === 0) {
+    const child = windows
+      ? spawn('cmd.exe', ['/d', '/s', '/c', 'code "' + file + '"'], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true })
+      : spawn('code', [file], { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
+    child.unref();
+    return true;
+  }
+  return process.platform === 'darwin' && spawnSync('open', ['-b', 'com.microsoft.VSCode', file]).status === 0;
+}
+
+function copyText(text) {
+  const tool = { darwin: ['pbcopy', []], win32: ['clip', []] }[process.platform];
+  return Boolean(tool) && spawnSync(tool[0], tool[1], { input: text }).status === 0;
+}
+
+const realTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === 'function');
+
+// The line reader and the key reader cannot share the terminal: close it, and ask() opens a new one.
+function releaseLines() {
+  prompt?.close();
+  prompt = undefined;
+  lines = undefined;
+}
+
+// A recommended item is labeled and starts selected.
+const labeled = items => items.map(item => item.recommended ? { ...item, label: item.label + ' (recommended)' } : item);
+
+async function choose(question, items, help) {
+  hint(help);
+  const initial = Math.max(0, items.findIndex(item => item.recommended));
+  // A real terminal gets an arrow-key list. Piped input and scripts pick by number.
+  if (realTerminal()) {
+    releaseLines();
+    return select(question, labeled(items), { initial });
+  }
+  console.log(question);
+  labeled(items).forEach((item, index) => console.log('  ' + (index + 1) + ') ' + item.label));
+  return askValid('Number:', {
+    fallback: items.some(item => item.recommended) ? String(initial + 1) : undefined, flag: 'a choice',
+    parse: answer => {
+      const item = items[Number(answer) - 1];
+      if (!/^\d+$/.test(answer.trim()) || !item) throw new Error('Enter a number from 1 to ' + items.length);
+      return item.value;
+    },
+  });
+}
+
+// Several answers: a checklist in a real terminal, comma-separated numbers otherwise.
+async function pickMany(question, items, { checked = [], help } = {}) {
+  hint(help);
+  if (realTerminal()) {
+    releaseLines();
+    return multiSelect(question, labeled(items), { checked });
+  }
+  console.log(question);
+  labeled(items).forEach((item, index) => console.log('  ' + (index + 1) + ') ' + item.label));
+  const fallback = items.map((item, index) => checked.includes(item.value) ? String(index + 1) : '').filter(Boolean).join(',') || '0';
+  return askValid('Numbers separated by commas, or 0 for none:', {
+    fallback, flag: 'a choice',
+    parse: answer => {
+      if (answer.trim() === '0') return [];
+      const numbers = splitList(answer);
+      if (!numbers.length || numbers.some(number => !/^\d+$/.test(number) || !items[Number(number) - 1])) {
+        throw new Error('Enter numbers from 1 to ' + items.length + ', separated by commas');
+      }
+      return [...new Set(numbers.map(number => items[Number(number) - 1].value))];
+    },
+  });
+}
+
+const expandHome = text => text.replace(/^~(?=$|[\\/])/, os.homedir());
+const emailPattern = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+
+function parseEmail(text) {
+  if (!emailPattern.test(text.trim())) throw new Error('Enter a work email, such as anna@company.com');
+  return text.trim();
+}
+
+function gitEmail() {
+  const result = spawnSync('git', ['config', '--global', 'user.email'], { encoding: 'utf8' });
+  return result.status === 0 && result.stdout.trim() || undefined;
+}
+
+const activeMembers = manifest => manifest.members.filter(item => item.state !== 'archived');
+
+async function askMember(manifest, { emailDefault } = {}) {
+  const display_name = await askValid('Full name:', {
+    given: options['display-name'], flag: '--display-name', parse: text => plainText(text, 'Name'),
+    help: 'fullName',
+  });
+  const email = await askValid('Work email:', {
+    given: options.email, fallback: emailDefault, flag: '--email', parse: parseEmail,
+    help: 'email',
+  });
+  const roles = await askValid('Role (separate several with commas):', {
+    given: options.role?.join(','), flag: '--role',
+    help: 'role',
+    parse: text => {
+      const list = splitList(text).map(item => plainText(item, 'Role'));
+      if (!list.length) throw new Error('Enter at least one role');
+      return list;
+    },
+  });
+  const handle = await askValid('Short name for the personal folder:', {
+    given: options.handle, fallback: suggestHandle(display_name, manifest), flag: '--handle',
+    parse: text => availableHandle(text.trim(), manifest),
+    help: 'handle',
+  });
+  return memberEntry({ handle, display_name, email, roles });
+}
+
+function guessTenant(url) {
+  const match = new URL(url).hostname.match(/^([a-z0-9-]+?)(?:-my)?\.sharepoint\.com$/i);
+  return match ? match[1].toLowerCase() + '.onmicrosoft.com' : undefined;
+}
+
+async function askList(question, flag, fallback = '', help) {
+  return askValid(question, { given: options[flag]?.join(','), fallback, flag: '--' + flag, parse: splitList, help });
+}
+
+// The questions for a first setup: storage, glossary and approved assistants.
+async function teamSettings(parent) {
+  const synced = /onedrive|sharepoint/i.test(parent);
+  const provider = options.provider ?? (interactive ? await choose('Where will the team keep its context?', [
+    { label: 'A SharePoint library synced by OneDrive' + (synced ? ', this folder looks synced' : ''), value: 'sharepoint', recommended: true },
+    { label: 'Only this computer, for a local test', value: 'local' },
+  ], 'storage') : undefined);
+  if (!['local', 'sharepoint'].includes(provider)) throw new Error('Provide --provider local or sharepoint, or a team --config');
+  const storage = { provider };
+  if (provider === 'sharepoint') {
+    storage.library_url = await askValid('SharePoint library address:', {
+      given: options['library-url'], flag: '--library-url', help: 'library',
+      parse: text => {
+        let url;
+        try { url = new URL(text.trim()); } catch { throw new Error('Paste the full https:// address of the library'); }
+        if (url.protocol !== 'https:') throw new Error('Use the https:// address of the library');
+        return url.href;
+      },
+    });
+    storage.tenant = await askValid('Microsoft 365 tenant:', {
+      given: options.tenant, fallback: guessTenant(storage.library_url), flag: '--tenant', parse: text => plainText(text, 'Tenant'), help: 'tenant',
+    });
+  }
+  const feature = await askList('Features, separated by commas:', 'feature', '', 'feature');
+  const release = await askList('Releases, separated by commas:', 'release', '', 'release');
+  const work_items = options['work-item'] ?? [];
+  const work_item_formats = options['work-item-format'] ?? (interactive && !options['work-item'] ? await askWorkItemFormats() : []);
+  return {
+    storage,
+    glossary: { feature, release, work_items, ...(work_item_formats.length ? { work_item_formats } : {}) },
+    allowed_ai_clients: options['ai-client'] ?? (interactive ? await askAssistants() : []),
+  };
+}
+
+async function askWorkItemFormats() {
+  const choice = await choose('Which tracker holds your tasks?', [
+    ...Object.entries(workItemFormats).map(([value, format]) => ({ label: format.label + ' (' + format.example + ')', value, recommended: value === 'azure-devops' })),
+    { label: 'We do not link notes to tasks', value: null },
+  ], 'tracker');
+  return choice ? [choice] : [];
+}
+
+const assistants = ['GitHub Copilot', 'Microsoft 365 Copilot', 'ChatGPT Enterprise', 'Claude', 'Gemini', 'Cursor'];
+
+async function askAssistants(current = []) {
+  const choices = await pickMany('Which AI assistants may the team use with project data?', [
+    ...assistants.filter(name => !current.includes(name)).map(name => ({ label: name, value: name, recommended: name === 'GitHub Copilot' })),
+    { label: 'Other…', value: null },
+  ], { checked: current.length ? [] : ['GitHub Copilot'], help: 'assistants' });
+  const named = choices.filter(Boolean);
+  if (choices.includes(null)) named.push(...splitList(await ask('Other assistant names, separated by commas:')));
+  return named;
+}
+
+async function newTeam(parent) {
+  const config = await teamSettings(parent);
+  if (options['display-name'] === undefined) hint('self');
+  if (options['display-name'] === undefined && !await confirm('Are you a member of this team too?', true)) return { config };
+  return { config, roster: [await askMember({ members: [] }, { emailDefault: gitEmail() })] };
+}
+
+function describeStorage(manifest) {
+  return manifest.storage.provider === 'sharepoint'
+    ? 'SharePoint ' + manifest.storage.library_url + ' (tenant ' + manifest.storage.tenant + ')'
+    : 'this computer only (local test)';
+}
+
+function describeGlossary(manifest) {
+  const { feature, release, work_items } = manifest.glossary;
+  const formats = (manifest.glossary.work_item_formats ?? []).map(name => workItemFormats[name].label + ' (' + workItemFormats[name].example + ')');
+  const parts = [['features', feature], ['releases', release], ['work items', [...formats, ...work_items]]]
+    .filter(([, list]) => list.length).map(([label, list]) => label + ' ' + list.join(', '));
+  return parts.join('; ') || 'empty (add keys with ctx team)';
+}
+
+function zoneInLibrary(manifest, handle) {
+  return (manifest.storage.library_root ? '' : manifest.folder_slug + '/') + 'members/' + handle;
 }
 
 async function init() {
-  // Ask the human name first. Config and roster can then be reused after the preview.
-  const name = required(options.name ?? await ask('What is the name of this context?'), '--name');
-  const parent = options.parent ?? await ask('Existing parent directory or synchronized library root?', process.cwd());
-  const configFile = options.config ?? await ask('Team configuration JSON path, or Enter to reuse a manifest?');
-  const config = configFile ? readInput(configFile) : undefined;
+  const name = await askValid('Team or project name:', {
+    given: options.name, flag: '--name', parse: text => plainText(text, 'Name'),
+    help: 'name',
+  });
+  const parent = path.resolve(expandHome(await askValid('Where should the team folder go?', {
+    given: options.parent, fallback: process.cwd(), flag: '--parent', parse: text => required(text.trim(), 'a folder'),
+    help: 'parent',
+  })));
+  const config = options.config ? readInput(options.config) : undefined;
   if (config && !object(config)) throw new Error('Team configuration must be a mapping');
-  const rosterFile = options.roster ?? (!config?.members && await ask('Roster JSON path, or Enter to reuse a manifest?'));
-  const roster = rosterFile ? rosterFrom(readInput(rosterFile)) : config?.members && rosterFrom(config);
+  const roster = options.roster ? rosterFrom(readInput(options.roster)) : config?.members && rosterFrom(config);
+  // Without a config, try the existing team first: a repeated init only fills missing files and needs no answers.
+  let settings = config ? { config, roster } : undefined;
   let slug = options['folder-slug'];
   let plan;
   for (;;) {
     try {
-      plan = planInit({ name, parent: parent ?? process.cwd(), slug, libraryRoot: options['library-root'], config, roster });
+      plan = planInit({ name, parent, slug, libraryRoot: options['library-root'], config: settings?.config, roster: settings?.roster });
       break;
     } catch (error) {
+      if (!settings && /storage settings/.test(error.message)) {
+        settings = await newTeam(parent);
+        continue;
+      }
       if (!interactive || !/slug|occupied|already owns/.test(error.message)) throw error;
       console.error(error.message);
       slug = required(await ask('Choose a different ASCII folder slug, or press Enter to stop.'), 'a folder slug');
     }
   }
-  print({
-    context_name: plan.manifest.context_name, folder_slug: plan.manifest.folder_slug, root: plan.root,
-    team_id: plan.manifest.team_id, provider: plan.manifest.storage.provider,
-    decision_authorities: plan.manifest.decision_authorities, zones: publicPaths(plan.groups),
-    access_checklist: accessChecklist(),
-  });
-  if (await approved('Create missing files and personal zones?')) {
-    applyInit(plan);
-    console.log('Bootstrap complete: ' + plan.root);
+  const { manifest } = plan;
+  const created = plan.bytes === undefined;
+  if (options.json) {
+    print({
+      context_name: manifest.context_name, folder_slug: manifest.folder_slug, root: plan.root,
+      team_id: manifest.team_id, provider: manifest.storage.provider,
+      decision_authorities: manifest.decision_authorities, zones: publicPaths(plan.groups),
+      access_checklist: accessChecklist(),
+    });
+  } else {
+    console.log('\nTeam:      ' + manifest.context_name);
+    console.log('Folder:    ' + plan.root + (created ? ' (new)' : ' (existing: only missing files are added)'));
+    console.log('Storage:   ' + describeStorage(manifest));
+    console.log('Members:   ' + (plan.groups.map(({ member, account }) => member.display_name + ' (' + member.handle +
+      (account ? ', ' + account : '') + ')').join(', ') || 'none yet. Add them with ctx onboard'));
+    console.log('Glossary:  ' + describeGlossary(manifest));
+    console.log('AI:        ' + (manifest.allowed_ai_clients.join(', ') || 'pending IT approval'));
   }
+  hint('create');
+  if (!await approved(created ? 'Create the team folder?' : 'Add the missing files?', true)) return;
+  applyInit(plan);
+  console.log('\nBootstrap complete: ' + plan.root);
+  console.log('Next steps:');
+  let step = 1;
+  if (manifest.storage.provider === 'sharepoint') {
+    console.log(step++ + '. Set the SharePoint permissions:');
+    for (const line of accessChecklist()) console.log('   - ' + line);
+  }
+  console.log(step++ + '. Add teammates: cd "' + plan.root + '" && ctx onboard');
+  for (const { member, zone } of plan.groups.filter(group => group.account)) {
+    console.log(step++ + '. Connect ' + member.display_name + ': cd "' + zone + '" && ctx join');
+  }
+  console.log(step + '. Add decision owners and glossary keys at any time: ctx team');
 }
 
 function contextFromOptions() {
@@ -151,60 +503,301 @@ function contextFromOptions() {
 }
 
 async function join() {
-  if (interactive && !options.root) {
-    try { teamRoot(process.cwd()); }
-    catch { options.root = await ask('Synchronized team root path?'); }
-  }
-  if (interactive && !options.handle) {
-    try { ownZone(process.cwd()); }
-    catch { options.handle = await ask('Your roster handle?'); }
-  }
-  const context = contextFromOptions();
-  if (context.manifest.storage.provider === 'sharepoint') {
-    options.roster ??= await ask('Onboarding roster JSON path?');
-    options.account ??= await ask('Verified signed-in corporate email?');
-    options.tenant ??= await ask('Verified corporate tenant?');
-  }
-  const entry = options.roster
-    ? rosterFrom(readInput(options.roster)).find(item => item.handle === context.member.handle)
-    : context.manifest.storage.provider === 'local'
-      ? { ...context.member, email: context.member.handle + '@example.test' }
-      : undefined;
-  if (!entry) throw new Error('Provide the onboarding --roster containing ' + context.member.handle);
-  const selection = { ...options, single: options['single-root'], allowed: options.peer };
-  if (selection.allowed) for (const handle of selection.allowed) memberAt(context.manifest, handle);
-  const inspected = inspectJoin(context, entry, selection);
-  const locations = devicePaths(context.root, context.manifest, context.member.handle, options.state);
-  print({ zone: context.zone, account: entry.email, tenant: context.manifest.storage.tenant,
-    ...inspected, workspace: locations.workspace, map: locations.map });
-  console.log('Verify the account and tenant in OneDrive and SharePoint. Pin your zone and wait for sync.');
-  if (!await approved('Configure local Git and create the VS Code workspace?')) return;
-  const joined = applyJoin(context, entry, selection);
-  print(joined);
-  if (joined.changes.length) {
-    if (options['initial-commit']) {
-      const snapshot = review(context.zone);
-      print(applyReview(context.zone, {
-        id: snapshot.id, action: 'commit', message: 'Bootstrap personal context', paths: snapshot.files.map(file => file.path),
-      }));
-    } else {
-      console.log('Review initial changes in Source Control and explicitly save the first commit before stashing.');
+  if (!options.root) {
+    try {
+      teamRoot(process.cwd());
+    } catch (error) {
+      if (!interactive) throw error;
+      options.root = await askValid('Path to the team folder:', {
+        flag: '--root', parse: text => teamRoot(path.resolve(expandHome(required(text.trim(), 'a folder')))),
+      });
     }
   }
-  console.log('Run the two-account workspace and permission smoke tests documented in docs/pilot.md.');
+  const root = teamRoot(path.resolve(options.root ?? process.cwd()));
+  if (options.request) return requestAccess(root);
+  if (!options.handle) {
+    try {
+      options.handle = ownZone(process.cwd()).member.handle;
+    } catch {
+      if (!interactive) throw new Error('Run ctx join from your personal folder, provide --handle, or ask to join with --request');
+      const team = manifestAt(root);
+      console.log('Team: ' + team.context_name);
+      // Suggest the member whose registered account matches this computer's Git email.
+      const email = gitEmail()?.toLowerCase();
+      const handle = await choose('Who are you?', [
+        ...activeMembers(team).map(member => ({
+          label: member.display_name + ', ' + member.roles.join(', ') + ' (' + member.handle + ')', value: member.handle,
+          recommended: Boolean(email) && registeredAccount(root, member) === email,
+        })),
+        { label: 'I am not on the list: ask the administrator to add me', value: null },
+      ], 'who');
+      if (handle === null) return requestAccess(root);
+      options.handle = handle;
+    }
+  }
+  options.root = root;
+  const context = contextFromOptions();
+  const { manifest, member } = context;
+  const roster = options.roster ? rosterFrom(readInput(options.roster)) : undefined;
+  const entry = joinAccount(context, { roster, email: options.email }) ??
+    joinAccount(context, { email: await askValid('Your work email:', { flag: '--email', parse: parseEmail, help: 'email' }) });
+  if (manifest.storage.provider === 'sharepoint' && (options.account === undefined || options.tenant === undefined) && interactive) {
+    show('Check OneDrive', [
+      'Signed in as: ' + entry.email, 'Organization: ' + manifest.storage.tenant,
+      'Your folder ' + zoneInLibrary(manifest, member.handle) + ' is set to "Always keep on this device" and shows Up to date.',
+    ]);
+    if (!await confirm('Is OneDrive set up like this?')) {
+      console.log('Fix OneDrive first, then run ctx join again.');
+      return;
+    }
+    options.account ??= entry.email;
+    options.tenant ??= manifest.storage.tenant;
+  }
+  const selection = { ...options, single: options['single-root'], allowed: options.peer };
+  if (selection.allowed) for (const handle of selection.allowed) memberAt(manifest, handle);
+  const inspected = inspectJoin(context, entry, selection);
+  const locations = devicePaths(context.root, manifest, member.handle, options.state);
+  if (options.json) {
+    print({ zone: context.zone, account: entry.email, tenant: manifest.storage.tenant,
+      ...inspected, workspace: locations.workspace, map: locations.map });
+  } else {
+    console.log('\n' + member.display_name + ' in ' + manifest.context_name);
+    console.log('  Your folder:  ' + context.zone);
+    console.log('  Git identity: ' + entry.display_name + ' <' + entry.email + '>');
+    console.log('  Workspace:    ' + locations.workspace);
+  }
+  hint('setup');
+  if (!await approved('Set up Git and your VS Code workspace?', true)) return;
+  const joined = applyJoin(context, entry, selection);
+  if (options.json) print(joined);
+  if (joined.changes.length) {
+    if (!options['initial-commit']) hint('commit');
+    if (options['initial-commit'] || await confirm('Save the starter files as your first commit?', true)) {
+      const snapshot = review(context.zone);
+      const committed = applyReview(context.zone, {
+        id: snapshot.id, action: 'commit', message: 'Bootstrap personal context', paths: snapshot.files.map(file => file.path),
+      });
+      if (options.json) print(committed);
+      else console.log('Saved the first commit.');
+    } else {
+      console.log('Review the starter files in Source Control and save the first commit before using stash.');
+    }
+  }
+  const startPrompt = 'Resume my context for ' + member.handle +
+    '. Read my AGENTS.md and handoff, review pending topics and check for relevant peer updates.';
+  // The member approved the workspace, so open it. Scripts open it only with --open.
+  const opened = (realTerminal() || options.open) && openWorkspace(joined.workspace);
+  const copied = realTerminal() && copyText(startPrompt);
+  show('Next step', [
+    opened ? 'VS Code is opening your workspace.' : 'Open your workspace in VS Code with: code "' + joined.workspace + '"',
+    'In Copilot Chat start a new chat and send the prompt below' + (copied ? '. It is already copied: paste it.' : '.'),
+  ]);
+  console.log(startPrompt);
+  if (manifest.storage.provider === 'sharepoint') console.log('Run the two-account workspace and permission smoke tests documented in docs/pilot.md.');
+}
+
+async function requestAccess(root) {
+  const manifest = manifestAt(root);
+  console.log('Team: ' + manifest.context_name);
+  hint('ask');
+  const plan = planRequest(root, manifest, await askMember(manifest, { emailDefault: gitEmail() }));
+  const { request } = plan;
+  if (options.json) print(request);
+  else console.log('\n' + request.display_name + ', ' + request.roles.join(', ') + ' <' + request.email + '>, folder name ' + request.handle);
+  if (!await approved('Send this request?', true)) return;
+  try {
+    applyRequest(plan);
+  } catch (error) {
+    if (!['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw error;
+    throw new Error('You cannot write to ' + path.dirname(plan.file) + '. Ask the administrator to add you with ctx onboard.');
+  }
+  console.log('Request saved' + (manifest.storage.provider === 'sharepoint' ? '. Wait until OneDrive shows it as synced' : '') +
+    '. Once the administrator approves it, run ctx join again and pick your name.');
+}
+
+function invitation(manifest, plan) {
+  const { member, account, zone } = plan;
+  console.log('\nAdded ' + member.display_name + '.');
+  const steps = [];
+  if (manifest.storage.provider === 'sharepoint') {
+    console.log('In SharePoint, open ' + zoneInLibrary(manifest, member.handle) + ' > Manage access: stop inheriting permissions, keep the project group Read and give ' + account + ' Contribute.');
+    steps.push('In OneDrive, sync the team library and set the folder ' + zoneInLibrary(manifest, member.handle) + ' to "Always keep on this device".');
+    steps.push('Open a terminal in that folder and run: ctx join');
+  } else {
+    steps.push('Open a terminal and run: cd "' + zone + '" && ctx join');
+  }
+  console.log('Send this to ' + member.display_name.split(/\s+/)[0] + ':');
+  console.log('  You are on the "' + manifest.context_name + '" team context.');
+  steps.forEach((step, index) => console.log('  ' + (index + 1) + '. ' + step));
+}
+
+async function addMember(root, entry, request) {
+  const manifest = manifestAt(root);
+  const plan = planMember(root, manifest, entry);
+  if (options.json) {
+    print({ zones: publicPaths([plan]), access_checklist: accessChecklist() });
+  } else {
+    console.log('\n' + entry.display_name + ', ' + entry.roles.join(', '));
+    console.log('  Account: ' + entry.email);
+    console.log('  Folder:  ' + plan.zone + (plan.existing ? ' (already on the team: only missing files are added)' : ''));
+    if (request && manifest.storage.provider === 'sharepoint') {
+      console.log('  Before approving, check in SharePoint that requests/' + request.name + ' was created by ' + entry.email + '.');
+    }
+  }
+  if (!await approved((request ? 'Approve ' : 'Add ') + entry.display_name + '?', true)) return false;
+  applyMember(root, manifest, plan);
+  if (request) removeRequest(root, request);
+  invitation(manifest, plan);
+  return true;
+}
+
+function findRequest(root, handle) {
+  const request = pendingRequests(root, manifestAt(root)).find(item => item.name === handle + '.json');
+  if (!request) throw new Error('No access request from ' + handle);
+  if (request.problem) throw new Error(request.name + ': ' + request.problem);
+  return request;
+}
+
+function listRequests(pending) {
+  if (!pending.length) return;
+  console.log('Access requests:');
+  for (const item of pending) {
+    console.log('  ' + (item.problem ? item.name + ': ' + item.problem
+      : item.entry.handle + ': ' + item.entry.display_name + ', ' + item.entry.roles.join(', ') + ' <' + item.entry.email + '>'));
+  }
+}
+
+async function onboard() {
+  const root = teamRoot(path.resolve(options.root ?? process.cwd()));
+  if (options.member) {
+    const raw = readInput(options.member);
+    const entry = rosterFrom(Array.isArray(raw) || Array.isArray(raw?.members) ? raw : [raw]);
+    if (entry.length !== 1) throw new Error('Supply exactly one new member');
+    await addMember(root, entry[0]);
+    return;
+  }
+  for (const handle of options.decline ?? []) {
+    const request = pendingRequests(root, manifestAt(root)).find(item => item.name === handle + '.json');
+    if (!request) throw new Error('No access request from ' + handle);
+    if (await approved('Decline and remove the request from ' + handle + '?')) removeRequest(root, request);
+  }
+  for (const handle of options.approve ?? []) {
+    const request = findRequest(root, handle);
+    await addMember(root, request.entry, request);
+  }
+  if (options['display-name'] !== undefined || options.email !== undefined) {
+    await addMember(root, await askMember(manifestAt(root)));
+    return;
+  }
+  if (options.approve || options.decline) return;
+  const manifest = manifestAt(root);
+  const pending = pendingRequests(root, manifest);
+  if (!interactive) {
+    console.log('Team: ' + manifest.context_name + ', ' + activeMembers(manifest).length + ' member(s)');
+    listRequests(pending);
+    console.log('Add a teammate with --display-name, --email and --role, or answer a request with --approve or --decline HANDLE.');
+    return;
+  }
+  console.log('Team: ' + manifest.context_name + '. Members: ' + (activeMembers(manifest).map(item => item.display_name).join(', ') || 'none yet'));
+  for (const request of pending) {
+    if (request.problem) {
+      console.log('\nThe request ' + request.name + ' cannot be approved: ' + request.problem);
+      if (await confirm('Remove it?')) removeRequest(root, request);
+      continue;
+    }
+    const { entry } = request;
+    console.log('\n' + entry.display_name + ' <' + entry.email + '> asks to join as ' + entry.roles.join(', ') + '.');
+    const choice = await choose('What do you want to do?', [
+      { label: 'Approve', value: 'approve' }, { label: 'Decline and remove the request', value: 'decline' }, { label: 'Decide later', value: 'later' },
+    ], 'request');
+    if (choice === 'approve') await addMember(root, entry, request);
+    if (choice === 'decline') removeRequest(root, request);
+  }
+  let first = true;
+  hint('teammate');
+  while (await confirm(first ? 'Add a teammate?' : '\nAdd another teammate?', first)) {
+    first = false;
+    await addMember(root, await askMember(manifestAt(root)));
+  }
+}
+
+async function askAuthority(manifest) {
+  const members = activeMembers(manifest);
+  if (!members.length) throw new Error('Add members with ctx onboard before naming decision owners');
+  const scope = await askValid('Decision topic:', { flag: '--scope', parse: text => plainText(text, 'Decision scope'), help: 'scope' });
+  const responsible = await choose('Who decides it?', members.map(item => ({ label: item.display_name + ' (' + item.handle + ')', value: item.handle })));
+  const delegation = await askValid('What can they approve?', { flag: '--delegation', parse: text => plainText(text, 'What they approve'), help: 'delegation' });
+  const canonical_source = await askValid('Where is the decision recorded?', {
+    flag: '--canonical-source', parse: text => plainText(text, 'Where the decision is recorded'), help: 'source',
+  });
+  return { scope, responsible, delegation, canonical_source };
+}
+
+function describeTeam(manifest) {
+  console.log('Team:      ' + manifest.context_name);
+  console.log('Storage:   ' + describeStorage(manifest));
+  console.log('Members:   ' + (activeMembers(manifest).map(item => item.display_name + ' (' + item.handle + ')').join(', ') || 'none yet'));
+  console.log('Glossary:  ' + describeGlossary(manifest));
+  console.log('AI:        ' + (manifest.allowed_ai_clients.join(', ') || 'pending IT approval'));
+  console.log('Decisions: ' + (manifest.decision_authorities.map(item => item.scope + ' by ' + item.responsible).join(', ') || 'none yet'));
+}
+
+async function team() {
+  const root = teamRoot(path.resolve(options.root ?? process.cwd()));
+  const manifest = manifestAt(root);
+  const changes = {
+    feature: [...options.feature ?? []], release: [...options.release ?? []], work_items: [...options['work-item'] ?? []],
+    work_item_formats: [...options['work-item-format'] ?? []], ai_clients: [...options['ai-client'] ?? []], authorities: [],
+  };
+  if (options.scope !== undefined) {
+    changes.authorities.push({
+      scope: options.scope, responsible: required(options.responsible, '--responsible'),
+      delegation: required(options.delegation, '--delegation'), canonical_source: required(options['canonical-source'], '--canonical-source'),
+    });
+  }
+  if (!Object.values(changes).some(list => list.length)) {
+    describeTeam(manifest);
+    if (!interactive) {
+      console.log('Change settings with --feature, --release, --work-item-format, --ai-client, or --scope with --responsible, --delegation and --canonical-source.');
+      return;
+    }
+    for (;;) {
+      const choice = await choose('\nWhat do you want to change?', [
+        { label: 'Add features or releases', value: 'glossary' },
+        { label: 'Link notes to a task tracker', value: 'tracker' },
+        { label: 'Set who decides a topic', value: 'authority' },
+        { label: 'Add approved AI assistants', value: 'ai' },
+        { label: 'Done', value: 'done' },
+      ], 'settings');
+      if (choice === 'done') break;
+      if (choice === 'glossary') {
+        hint('feature');
+        changes.feature.push(...splitList(await ask('Features, separated by commas:')));
+        hint('release');
+        changes.release.push(...splitList(await ask('Releases, separated by commas:')));
+      }
+      if (choice === 'tracker') changes.work_item_formats.push(...await askWorkItemFormats());
+      if (choice === 'authority') changes.authorities.push(await askAuthority(manifest));
+      if (choice === 'ai') changes.ai_clients.push(...await askAssistants(manifest.allowed_ai_clients));
+    }
+  }
+  const plan = planTeamSettings(manifest, changes);
+  if (!plan.changed) {
+    console.log('Nothing to change.');
+    return;
+  }
+  console.log('\nChanges:');
+  for (const line of plan.summary) console.log('  - ' + line);
+  if (await approved('Save these team settings?', true)) {
+    applyTeamSettings(root, plan);
+    console.log('Saved. Members see the change after sync.');
+  }
 }
 
 async function administer(command) {
   const root = teamRoot(path.resolve(options.root ?? process.cwd()));
   const manifest = manifestAt(root);
-  if (command === 'member') {
-    const raw = readInput(required(options.member, '--member'));
-    const entry = rosterFrom(Array.isArray(raw) || Array.isArray(raw?.members) ? raw : [raw]);
-    if (entry.length !== 1) throw new Error('Supply exactly one new member');
-    const plan = planMember(root, manifest, entry[0]);
-    print({ zones: publicPaths([plan]), access_checklist: accessChecklist() });
-    if (await approved('Create the personal zone and add the roster entry?')) applyMember(root, manifest, plan);
-  } else if (command === 'offboard') {
+  if (command === 'offboard') {
     const plan = offboardPlan(root, manifest, required(options.handle, '--handle'), required(options.successor, '--successor'));
     print({
       member: plan.member.handle, successor: plan.next.handle, from: plan.from, to: plan.to,
@@ -280,7 +873,9 @@ async function main() {
   if (command === 'init') return init();
   if (command === 'join') return join();
   if (command === 'migrate-json') return migrateJson();
-  if (command === 'member' && subcommand === 'add' || command === 'offboard' || command === 'upgrade' && options.team) return administer(command);
+  if (command === 'onboard' || command === 'member' && subcommand === 'add') return onboard();
+  if (command === 'team') return team();
+  if (command === 'offboard' || command === 'upgrade' && options.team) return administer(command);
   if (command === 'demo') {
     return print(require('../lib/demo').demo({ parent: options.parent, state: options.state }));
   }
