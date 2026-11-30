@@ -24,7 +24,7 @@ Try your change against the synthetic demo with `ctx demo`, or walk through the 
 ## Conventions
 
 - **No dependencies.** The CLI and the checker use Node.js 22 built-ins and Git only. Do not add npm packages.
-- **Tests first for fixes.** Every bug fix comes with a test in `test/kit.test.js` that fails without the fix. Run the full suite with `node --test` before opening a pull request.
+- **Tests first for fixes.** Every bug fix comes with a test in `test/kit.test.js` that fails without the fix. Run the full suite with `node --test` before opening a pull request. CI runs the same suite on Ubuntu and macOS for every pull request, and the `ci` check must pass before merging.
 - **Interactive and scripted.** Every interactive question needs a matching flag, and commands must not wait for input without a terminal.
 - **Checker code is shipped into zones.** `lib/files.js`, `lib/model.js`, `lib/records.js` and `lib/check.js` are copied into every personal zone as the standalone checker. Changes to them reach existing zones through `ctx upgrade`.
 - **Documentation.** Update the README or the relevant guide in `docs/` and add a line to [CHANGELOG.md](CHANGELOG.md) for any change users can see.
