@@ -41,7 +41,7 @@ function localTeam(name = 'Market Map') {
 
 function setupDemo() {
   const sample = demo({ parent });
-  const own = ownZone(path.join(sample.root, 'members', 'yaroslav'));
+  const own = ownZone(path.join(sample.root, 'members', 'ben'));
   const peer = ownZone(path.join(sample.root, 'members', 'anna'));
   const active = readInput(sample.active);
   return { sample, own, peer, options: { state: sample.device_state, active } };
@@ -67,7 +67,7 @@ function save(zone, file, data, body) {
 test('init preserves owner files, supports custom slugs, and refuses unknown paths', () => {
   const ukrainianContextName = '\u041a\u0430\u0440\u0442\u0430 \u0440\u0438\u043d\u043a\u0443';
   for (const [name, expected] of [
-    ['CBRE Context', 'cbre-context'],
+    ['Acme Context', 'acme-context'],
     ['Portfolio / Canvas 2', 'portfolio-canvas-2'],
     [ukrainianContextName, 'karta-rynku'],
     ['\u0404\u043d\u0430\u043a\u0456\u0454\u0432\u0435 \u0419\u043e\u0441\u0438\u043f \u0417\u0433\u0443\u0440\u0456\u0432\u043a\u0430 \u0429\u0430\u0441\u0442\u044f \u042e\u0440\u0456\u0439', 'yenakiieve-yosyp-zghurivka-shchastia-yurii'],
@@ -115,11 +115,11 @@ test('SharePoint join verifies roster, workspace and Git, and offboard retains i
   assert.equal(git(own.zone, ['remote']).stdout, '');
   const workspace = JSON.parse(fs.readFileSync(first.workspace, 'utf8'));
   assert.deepEqual(workspace.folders.map(item => item.name), ['My Context', 'Team']);
-  assert.ok(Object.keys(workspace.settings['files.readonlyInclude']).every(key => key.includes('/yaroslav')));
+  assert.ok(Object.keys(workspace.settings['files.readonlyInclude']).every(key => key.includes('/ben')));
   assert.equal(workspace.settings['search.exclude']['anna/**'], true);
   const second = applyJoin(own, roster[1], { ...opts, single: true });
   assert.equal(JSON.parse(fs.readFileSync(second.workspace, 'utf8')).folders.length, 1);
-  assert.equal(JSON.parse(fs.readFileSync(second.map, 'utf8')).peers.yaroslav, path.join(root, 'members', 'yaroslav'));
+  assert.equal(JSON.parse(fs.readFileSync(second.map, 'utf8')).peers.ben, path.join(root, 'members', 'ben'));
   const snap = review(own.zone);
   const result = applyReview(own.zone, { id: snap.id, action: 'commit', message: 'Bootstrap', paths: snap.files.map(item => item.path) });
   assert.equal(result.remaining.length, 0);
@@ -136,14 +136,14 @@ test('SharePoint join verifies roster, workspace and Git, and offboard retains i
 
 test('checker validates provenance, accepted decisions, links, and cross-zone coverage', () => {
   const { root } = localTeam();
-  const own = ownZone(path.join(root, 'members', 'yaroslav'));
+  const own = ownZone(path.join(root, 'members', 'ben'));
   const zone = own.zone;
   const date = '2026-11-29';
   const id = 'DEC-20261129-A001';
   const sourceId = 'SRC-20261129-A001';
-  const data = { ...metadata('DEC', id, 'yaroslav', 'Confirm CSV', date), status: 'accepted',
+  const data = { ...metadata('DEC', id, 'ben', 'Confirm CSV', date), status: 'accepted',
     evidence_state: 'verified', source_ids: [sourceId], decision_source_id: sourceId, decision_locator: 'unknown',
-    decision_scope: 'export-r1', decided_by: 'anna', recorded_by: 'yaroslav', decided_at: date,
+    decision_scope: 'export-r1', decided_by: 'anna', recorded_by: 'ben', decided_at: date,
   };
   save(zone, 'decisions/' + id + '.md', data, '\n# Decision\n\n[broken](missing.md)\n\n```md\n[ignored](fake.md)\n```\n');
   fs.writeFileSync(path.join(zone, 'temp', 'SRC-20261129-A001.md'), 'unrelated sample');
@@ -153,14 +153,14 @@ test('checker validates provenance, accepted decisions, links, and cross-zone co
   assert.ok(warningsBefore.errors.some(item => item.field === 'decision_source_id'));
   assert.ok(warningsBefore.errors.some(item => item.field === 'line 29' || /broken link: missing.md/.test(item.reason)));
   assert.ok(!warningsBefore.errors.some(item => /fake.md|temp\//.test(item.reason)));
-  const source = { ...metadata('SRC', sourceId, 'yaroslav', 'Approval', date), author: 'Yaroslav', source_type: 'work item',
+  const source = { ...metadata('SRC', sourceId, 'ben', 'Approval', date), author: 'Ben', source_type: 'work item',
     event_date: date, captured_at: date, acquisition: 'Read the recorded revision',
     source_version: '8', source_locator: 'Comment 17', source_language: 'uk', translation_by: 'anna',
     translation_at: date, translation_limits: 'Approximation of the export label',
   };
   save(zone, 'sources/' + sourceId + '.md', source, '\n# Approval\n\n## English rendition\n\nComment 17 confirms CSV.\n');
   const decision = path.join(zone, 'decisions', id + '.md');
-  const valid = { ...data, decided_by: 'yaroslav', decision_locator: 'Comment 17' };
+  const valid = { ...data, decided_by: 'ben', decision_locator: 'Comment 17' };
   fs.writeFileSync(decision, renderRecord(valid, '\n# Decision\n\n[Source](../sources/' + sourceId + '.md#english-rendition)\n').replaceAll('\n', '\r\n'));
   const result = checkZone(own);
   assert.deepEqual(result.errors, []);
@@ -254,7 +254,7 @@ test('finding verifies quotes, deduplicates unordered pairs, and respects commit
   const entry = (state, quote) => ({ record: state.member.handle + ':PRD-20261129-0001', path: relative,
     revision: repo(state.zone), locator: 'Requirements', quote });
   const evidence = [entry(own, 'CSV is the only export format for R1.'), entry(peer, 'XLSX is the only export format for R1.')];
-  const input = { class: 'incompatible_claims', subject: 'r1-export-format', ask: 'yaroslav', question: 'Which format applies?',
+  const input = { class: 'incompatible_claims', subject: 'r1-export-format', ask: 'ben', question: 'Which format applies?',
     consequence: 'Two incompatible file formats would be implemented.', evidence };
   assert.throws(() => planFinding(own, { ...input, evidence: [{ ...evidence[0], quote: 'made up' }, evidence[1]] }, options), /quotation is absent/);
   const initial = planFinding(own, input, options);
@@ -291,17 +291,17 @@ test('finding verifies quotes, deduplicates unordered pairs, and respects commit
   const confirmationId = 'SRC-20261129-A011';
   const decisionId = 'DEC-20261129-A011';
   save(own.zone, 'sources/' + confirmationId + '.md', {
-    ...metadata('SRC', confirmationId, 'yaroslav', 'R1 format confirmation', day),
-    author: 'Yaroslav Example', source_type: 'work item', event_date: day, captured_at: day,
+    ...metadata('SRC', confirmationId, 'ben', 'R1 format confirmation', day),
+    author: 'Ben Example', source_type: 'work item', event_date: day, captured_at: day,
     acquisition: 'Read AB#42 revision 8', source_version: '8', source_locator: 'Comment 17',
   }, '\n# R1 format confirmation\n\nComment 17 confirms CSV for the R1 customer export.\n');
   save(own.zone, 'decisions/' + decisionId + '.md', {
-    ...metadata('DEC', decisionId, 'yaroslav', 'Use CSV for R1', day), status: 'accepted',
+    ...metadata('DEC', decisionId, 'ben', 'Use CSV for R1', day), status: 'accepted',
     evidence_state: 'verified', source_ids: [confirmationId, 'SRC-20261129-0001', 'anna:SRC-20261129-0001'],
-    recorded_by: 'yaroslav', decided_by: 'yaroslav', decided_at: day, participants: ['anna', 'yaroslav'],
+    recorded_by: 'ben', decided_by: 'ben', decided_at: day, participants: ['anna', 'ben'],
     decision_scope: 'export-r1', decision_source_id: confirmationId, decision_locator: 'Comment 17',
     conclusion: 'R1 customer exports use CSV.',
-  }, '\n# Decision\n\nR1 exports CSV. Discussed yaroslav:PRD-20261129-0001 and anna:PRD-20261129-0001.\n');
+  }, '\n# Decision\n\nR1 exports CSV. Discussed ben:PRD-20261129-0001 and anna:PRD-20261129-0001.\n');
   const updated = frontMatter(fs.readFileSync(changed.file, 'utf8'));
   atomicWrite(changed.file, renderRecord({ ...updated.data, status: 'resolved', resolution_decision_id: decisionId }, updated.body));
   assert.deepEqual(checkZone(own).errors, []);
@@ -366,7 +366,7 @@ test('alignment covers peer records that do not match the active topic without p
 test('a finding saved with the earlier fingerprint keeps its resolved status', () => {
   const { own, peer, options } = setupDemo();
   const relative = 'requirements/PRD-20261129-0001.md';
-  const zones = { yaroslav: own.zone, anna: peer.zone };
+  const zones = { ben: own.zone, anna: peer.zone };
   const entry = (state, quote) => ({ record: state.member.handle + ':PRD-20261129-0001', path: relative,
     revision: repo(state.zone), locator: 'Requirements', quote });
   const evidence = [entry(own, 'CSV is the only export format for R1.'), entry(peer, 'XLSX is the only export format for R1.')];
@@ -433,10 +433,10 @@ test('legacy finding migration reads YAML-era revisions and follows renamed evid
   git(peer.zone, ['commit', '-m', 'Save the draft']);
   const ownRev = repo(own.zone);
   const ownBytes = git(own.zone, ['show', ownRev + ':' + relative]).stdout;
-  const quotes = { yaroslav: 'CSV is the only export format for R1.', anna: 'XLSX is the only export format for R1.' };
+  const quotes = { ben: 'CSV is the only export format for R1.', anna: 'XLSX is the only export format for R1.' };
   const input = (annaPath, annaRev) => ({ class: 'incompatible_claims', subject: 'r1-export-format', ask: 'anna',
     question: 'Which format applies?', consequence: 'Two incompatible file formats would be implemented.', evidence: [
-      { record: 'yaroslav:PRD-20261129-0001', path: relative, revision: ownRev, locator: 'Requirements', quote: quotes.yaroslav },
+      { record: 'ben:PRD-20261129-0001', path: relative, revision: ownRev, locator: 'Requirements', quote: quotes.ben },
       { record: 'anna:PRD-20261129-0001', path: annaPath, revision: annaRev, locator: 'Requirements', quote: quotes.anna },
     ] });
   const created = planFinding(own, input(relative, repo(peer.zone)), options);
@@ -450,11 +450,11 @@ test('legacy finding migration reads YAML-era revisions and follows renamed evid
   const json = renderRecord(data, body);
   const ownData = frontMatter(ownBytes).data;
   // Store the subject as the previous build did: no version field, whole-file hashes, record order anna then
-  // yaroslav. The scope keys come from the metadata that build read.
+  // ben. The scope keys come from the metadata that build read.
   const legacySubject = (annaRev, annaBytes) => {
     const fingerprint = digest(JSON.stringify([
       [quotes.anna, data.scope, data.feature, data.release, annaBytes],
-      [quotes.yaroslav, ownData.scope, ownData.feature, ownData.release, ownBytes],
+      [quotes.ben, ownData.scope, ownData.feature, ownData.release, ownBytes],
     ].map(([quote, scope, feature, release, bytes]) => [quote, scope, feature, release, digest(bytes.replace(/\r\n/g, '\n')), false, false, false])));
     atomicWrite(created.file, renderRecord({ ...saved.data, status: 'resolved', resolution_decision_id: 'DEC-20261129-A031',
       subjects: { 'r1-export-format': { fingerprint, revisions: [annaRev, ownRev] } } }, saved.body));
@@ -507,7 +507,7 @@ test('an in-progress scan from the earlier cursor format resumes under its own t
 test('search and alignment keep working for remaining members after a peer is archived', () => {
   const { sample, own, options } = setupDemo();
   const manifest = manifestAt(sample.root);
-  applyOffboard(sample.root, manifest, offboardPlan(sample.root, manifest, 'anna', 'yaroslav'));
+  applyOffboard(sample.root, manifest, offboardPlan(sample.root, manifest, 'anna', 'ben'));
   const remaining = ownZone(own.zone);
   const found = search(remaining, { state: options.state, terms: ['export'] });
   assert.ok(found.results.some(item => item.handle === 'anna'));
@@ -650,7 +650,7 @@ test('archive moves finished records by lifecycle, keeps links and registers, an
   rewrite('requirements/PRD-20261129-0006.md', { last_reviewed: '2027-05-01' });
   const replacement = 'PRD-20261129-A100';
   save(zone, 'requirements/' + replacement + '.md', {
-    ...metadata('PRD', replacement, 'yaroslav', 'Replacement requirement', '2026-11-29'), supersedes: ['PRD-20261129-0002'],
+    ...metadata('PRD', replacement, 'ben', 'Replacement requirement', '2026-11-29'), supersedes: ['PRD-20261129-0002'],
   }, '\n# Replacement\n\nReplaces [the earlier requirement](PRD-20261129-0002.md).\n\n> Quoted: [kept](PRD-20261129-0002.md)\n');
   const { data: citing, body: citingBody } = record('requirements/PRD-20261129-0004.md');
   atomicWrite(path.join(zone, 'requirements/PRD-20261129-0004.md'), renderRecord(citing, citingBody + '\nStill relies on PRD-20261129-0003.\n'));
@@ -689,7 +689,7 @@ test('archive moves finished records by lifecycle, keeps links and registers, an
   assert.deepEqual(checkZone(own).errors, []);
   assert.throws(() => applyChanges(zone, plan.changes), /Changed after preview/);
 
-  const results = search(own, { terms: ['Requirement'], handles: ['yaroslav'], limit: 100, state: sample.device_state }).results;
+  const results = search(own, { terms: ['Requirement'], handles: ['ben'], limit: 100, state: sample.device_state }).results;
   const order = { active: 0, closed: 1, retired: 2, archived: 3 };
   assert.equal(results.find(item => item.id === 'PRD-20261129-0002').tier, 'archived');
   assert.ok(results.every((item, i) => !i || order[results[i - 1].tier] <= order[item.tier]));
@@ -699,9 +699,9 @@ test('archive moves finished records by lifecycle, keeps links and registers, an
   git(zone, ['commit', '-qm', 'Archive a superseded requirement']);
   // A direct link outranks topic matches, but an archived record still pages after current ones.
   const { peer } = { peer: ownZone(path.join(sample.root, 'members', 'anna')) };
-  const paged = alignment(peer, { state: sample.device_state, active: { related: ['yaroslav:PRD-20261129-0002'], topics: ['export'] } }).records;
+  const paged = alignment(peer, { state: sample.device_state, active: { related: ['ben:PRD-20261129-0002'], topics: ['export'] } }).records;
   assert.equal(paged[0].tier, 'active');
-  const at = paged.findIndex(item => item.id === 'PRD-20261129-0002' && item.handle === 'yaroslav');
+  const at = paged.findIndex(item => item.id === 'PRD-20261129-0002' && item.handle === 'ben');
   assert.ok(at === -1 || paged.slice(at).every(item => item.tier !== 'active'));
   assert.throws(() => planArchive(own, { ids: ['PRD-20261129-0001'], restore: true }), /is not archived/);
   applyChanges(zone, planArchive(own, { ids: ['PRD-20261129-0002'], restore: true, today: '2027-06-02' }).changes);
@@ -712,7 +712,7 @@ test('archive moves finished records by lifecycle, keeps links and registers, an
   assert.doesNotMatch(read('archive/README.md'), /PRD-20261129-0002/);
   assert.deepEqual(checkZone(own).errors, []);
 
-  const workspace = jsonRead(fs.readFileSync(sample.workspaces.yaroslav, 'utf8'));
+  const workspace = jsonRead(fs.readFileSync(sample.workspaces.ben, 'utf8'));
   assert.equal(workspace.settings['search.exclude']['archive/**'], true);
   assert.equal(workspace.settings['search.exclude']['anna/archive/**'], true);
 });
@@ -721,11 +721,11 @@ test('a record with status archived moves, and an archived finding that reopens 
   const { own, peer, options } = setupDemo();
   const zone = own.zone;
   const stakeholder = 'PPL-20261129-A200';
-  save(zone, 'people/' + stakeholder + '.md', { ...metadata('PPL', stakeholder, 'yaroslav', 'Former sponsor', '2026-11-29'), status: 'archived' }, '\n# Former sponsor\n');
+  save(zone, 'people/' + stakeholder + '.md', { ...metadata('PPL', stakeholder, 'ben', 'Former sponsor', '2026-11-29'), status: 'archived' }, '\n# Former sponsor\n');
   const relative = 'requirements/PRD-20261129-0001.md';
   const entry = state => ({ record: state.member.handle + ':PRD-20261129-0001', path: relative,
     revision: repo(state.zone), locator: 'Requirements', quote: state === own ? 'CSV is the only export format for R1.' : 'XLSX is the only export format for R1.' });
-  const input = { class: 'incompatible_claims', subject: 'r1-export-format', ask: 'yaroslav', question: 'Which format applies?',
+  const input = { class: 'incompatible_claims', subject: 'r1-export-format', ask: 'ben', question: 'Which format applies?',
     consequence: 'Two incompatible file formats would be implemented.', evidence: [entry(own), entry(peer)] };
   const created = planFinding(own, input, options);
   applyFinding(created);
@@ -768,7 +768,7 @@ test('archive refuses current records, follows path and Obsidian links, and remo
   rewrite('requirements/PRD-20261129-0002.md', { status: 'approved' });
   // A finished record linked by path from a current record is held back.
   const previous = 'PRD-20261129-A300';
-  save(zone, 'requirements/previous-export.md', { ...metadata('PRD', previous, 'yaroslav', 'Previous export', '2026-11-29'), status: 'superseded' }, '\n# Previous\n');
+  save(zone, 'requirements/previous-export.md', { ...metadata('PRD', previous, 'ben', 'Previous export', '2026-11-29'), status: 'superseded' }, '\n# Previous\n');
   rewrite('requirements/PRD-20261129-0004.md', {}, '\nSee [previous export requirements](previous-export.md).\n');
   // Obsidian links in a retired record and a compact register row for the archived record.
   rewrite('requirements/PRD-20261129-0003.md', { status: 'superseded' });
@@ -800,7 +800,7 @@ test('archive keeps percent-encoded file names in Markdown links, Obsidian links
   const zone = own.zone;
   const read = relative => fs.readFileSync(path.join(zone, relative), 'utf8');
   const id = 'PRD-20261129-A500';
-  fs.writeFileSync(path.join(zone, 'requirements/export#v2.md'), renderRecord({ ...metadata('PRD', id, 'yaroslav', 'Export v2', '2026-11-29'), status: 'superseded' },
+  fs.writeFileSync(path.join(zone, 'requirements/export#v2.md'), renderRecord({ ...metadata('PRD', id, 'ben', 'Export v2', '2026-11-29'), status: 'superseded' },
     '\n# Export v2\n\n## Requirements\n\nOld wording.\n'));
   fs.appendFileSync(path.join(zone, 'requirements/README.md'), '| [' + id + '](export%23v2.md) | Export v2 | superseded |\n');
   const { data, body } = frontMatter(read('requirements/PRD-20261129-0008.md'));
@@ -819,4 +819,221 @@ test('archive keeps percent-encoded file names in Markdown links, Obsidian links
   assert.match(read('CHANGELOG.md'), /\[\[export%23v2\|by name\]\]/);
   assert.match(read('archive/README.md'), /\| \[PRD-20261129-A500\]\(export%23v2\.md\) \|/);
   assert.deepEqual(checkZone(own).errors, []);
+});
+
+function wizard(args, cwd, answers, state, env = {}) {
+  return spawnSync(process.execPath, [binary, ...args], {
+    cwd, encoding: 'utf8', input: answers.join('\n') + '\n',
+    env: { ...process.env, CTX_INTERACTIVE: '1', CTX_STATE_DIR: state ?? path.join(cwd, '.state'), ...env },
+  });
+}
+
+test('join suggests the member whose account matches the Git email and explains each step', () => {
+  const { root, location } = localTeam();
+  const home = path.join(location, 'home');
+  fs.mkdirSync(home);
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\temail = Anna@Example.test\n');
+  const run = wizard(['join'], root, ['', '', ''], path.join(location, 'device'), { HOME: home, XDG_CONFIG_HOME: home });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /┌─ Who are you\? ─/);
+  assert.match(run.stdout, /2\) Anna Example, Business Analyst \(anna\) \(recommended\)/);
+  assert.match(run.stdout, /┌─ Set up this computer ─/);
+  assert.match(run.stdout, /┌─ First commit ─/);
+  assert.match(run.stdout, /┌─ Next step ─[^]*Open your workspace in VS Code with: code/);
+  assert.match(run.stdout, /\nResume my context for anna\. Read my AGENTS\.md/);
+  assert.equal(git(path.join(root, 'members', 'anna'), ['config', 'user.email']).stdout.trim(), 'anna@example.test');
+  assert.equal(status(path.join(root, 'members', 'anna')).length, 0);
+});
+
+test('init asks its questions and creates the team root without config or roster files', () => {
+  const location = sandbox();
+  const run = wizard(['init'], location, [
+    'Acme Billing', location, '2', 'export, invoices', 'r1', '1', '1,7', 'Internal Assistant', 'y',
+    'Ben Example', 'not-an-email', 'ben@acme.test', 'Product Owner', '', '',
+  ]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stderr, /Enter a work email/);
+  const root = path.join(location, 'acme-billing');
+  const manifest = manifestAt(root);
+  assert.deepEqual(manifest.glossary, { feature: ['export', 'invoices'], release: ['r1'], work_items: [], work_item_formats: ['azure-devops'] });
+  assert.deepEqual(manifest.allowed_ai_clients, ['GitHub Copilot', 'Internal Assistant']);
+  // Each question has a framed note on what it is for, and recommended options are labeled.
+  assert.match(run.stdout, /┌─ Features ─+┐\n│ The parts of the product the team works on\. +│/);
+  assert.match(run.stdout, /│ Examples: export, invoices, onboarding, payments +│/);
+  assert.match(run.stdout, /┌─ Releases ─+┐[^]*│ Examples: r1, r2, mvp, 2026-q1, v1\.4 +│\n[^]*└─+┘/);
+  assert.match(run.stdout, /┌─ Short name ─/);
+  assert.match(run.stdout, /1\) A SharePoint library synced by OneDrive \(recommended\)/);
+  assert.match(run.stdout, /Which tracker holds your tasks\?\n  1\) Azure DevOps \(AB#123\) \(recommended\)/);
+  assert.match(run.stdout, /1\) GitHub Copilot \(recommended\)/);
+  assert.match(run.stdout, /┌─ AI assistants ─/);
+  assert.match(run.stdout, /work items Azure DevOps \(AB#123\)/);
+  assert.deepEqual(manifest.members, [{ handle: 'ben', display_name: 'Ben Example', roles: ['Product Owner'] }]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'members/ben/.ctx-zone.json'), 'utf8')).account, 'ben@acme.test');
+  assert.ok(fs.existsSync(path.join(root, 'requests', 'README.md')));
+  assert.match(run.stdout, /ctx onboard/);
+  // Flags answer the same questions for scripts; a team may start with no members.
+  const empty = cli(['init', '--name', 'Empty Team', '--parent', location, '--provider', 'local', '--yes'], location);
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.deepEqual(manifestAt(path.join(location, 'empty-team')).members, []);
+  const missing = cli(['init', '--name', 'No Storage', '--parent', location, '--yes'], location);
+  assert.match(missing.stderr, /--provider local or sharepoint/);
+});
+
+test('onboard adds teammates one by one and join needs no roster file', () => {
+  const location = sandbox();
+  const synced = path.join(location, 'market-data');
+  fs.mkdirSync(synced);
+  const config = { ...readInput(fixture('sharepoint.example.json')), decision_authorities: [] };
+  applyInit(planInit({ name: 'Market Data', parent: synced, config, roster: [] }));
+  const added = cli(['onboard', '--display-name', 'Anna Kovalenko', '--email', 'anna@contoso.example', '--role', 'Business Analyst', '--yes'], synced);
+  assert.equal(added.status, 0, added.stderr);
+  assert.match(added.stdout, /give anna@contoso\.example Contribute/);
+  assert.match(added.stdout, /ctx join/);
+  assert.deepEqual(memberAt(manifestAt(synced), 'anna'), { handle: 'anna', display_name: 'Anna Kovalenko', roles: ['Business Analyst'] });
+  const second = wizard(['onboard'], synced, ['y', 'Anna Bondar', 'anna.b@contoso.example', 'QA', '', '', 'n']);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(memberAt(manifestAt(synced), 'anna-bondar').display_name, 'Anna Bondar');
+  const zone = path.join(synced, 'members', 'anna');
+  const state = path.join(location, 'device');
+  const unverified = cli(['join', '--state', state, '--yes'], zone);
+  assert.match(unverified.stderr, /--account and --tenant/);
+  const other = cli(['join', '--state', state, '--email', 'other@contoso.example', '--yes'], zone);
+  assert.match(other.stderr, /registered anna@contoso\.example/);
+  const joined = cli(['join', '--state', state, '--account', 'anna@contoso.example', '--tenant', config.storage.tenant, '--initial-commit', '--yes'], zone);
+  assert.equal(joined.status, 0, joined.stderr);
+  assert.equal(git(zone, ['config', 'user.email']).stdout.trim(), 'anna@contoso.example');
+  assert.equal(status(zone).length, 0);
+  assert.match(joined.stdout, /Resume my context for anna/);
+});
+
+test('a person outside the team asks to join and the administrator approves or declines', () => {
+  const { root, location } = localTeam();
+  const state = path.join(location, 'device');
+  const asked = wizard(['join'], root, ['3', 'Олена Петренко', 'olena@example.test', 'Designer', '', ''], state);
+  assert.equal(asked.status, 0, asked.stderr);
+  const request = JSON.parse(fs.readFileSync(path.join(root, 'requests', 'olena.json'), 'utf8'));
+  assert.deepEqual([request.handle, request.display_name, request.email], ['olena', 'Олена Петренко', 'olena@example.test']);
+  assert.throws(() => memberAt(manifestAt(root), 'olena'), /Unknown member/);
+  const taken = cli(['join', '--request', '--display-name', 'Anna Other', '--email', 'a2@example.test', '--role', 'QA', '--handle', 'anna', '--yes'], root);
+  assert.match(taken.stderr, /already used by Anna Example/);
+  const squatter = cli(['join', '--request', '--display-name', 'Not Olena', '--email', 'x@example.test', '--role', 'QA', '--handle', 'olena', '--yes'], root);
+  assert.match(squatter.stderr, /Someone else already asked/);
+  // Request files are data from anyone with access to requests/: a mismatched or unsafe one is never approved.
+  fs.writeFileSync(path.join(root, 'requests', 'mia.json'), JSON.stringify({ handle: 'eve', display_name: 'Mia', email: 'm@example.test', roles: ['BA'] }));
+  fs.writeFileSync(path.join(root, 'requests', 'max.json'), JSON.stringify({ handle: 'max', display_name: 'Max\u001b[2J', email: 'max@example.test', roles: ['BA'] }));
+  const listed = cli(['onboard'], root);
+  assert.match(listed.stdout, /olena: Олена Петренко, Designer <olena@example\.test>/);
+  assert.match(listed.stdout, /mia\.json: the file name does not match/);
+  assert.match(listed.stdout, /max\.json: Name must be plain text/);
+  assert.match(cli(['onboard', '--approve', 'mia', '--yes'], root).stderr, /does not match/);
+  const approved = cli(['onboard', '--approve', 'olena', '--yes'], root);
+  assert.equal(approved.status, 0, approved.stderr);
+  assert.equal(memberAt(manifestAt(root), 'olena').display_name, 'Олена Петренко');
+  assert.ok(!fs.existsSync(path.join(root, 'requests', 'olena.json')));
+  const joined = wizard(['join'], path.join(root, 'members', 'olena'), ['', ''], state);
+  assert.equal(joined.status, 0, joined.stderr);
+  assert.equal(git(path.join(root, 'members', 'olena'), ['config', 'user.email']).stdout.trim(), 'olena@example.test');
+  const declined = cli(['onboard', '--decline', 'max', '--yes'], root);
+  assert.equal(declined.status, 0, declined.stderr);
+  assert.ok(!fs.existsSync(path.join(root, 'requests', 'max.json')));
+  assert.throws(() => memberAt(manifestAt(root), 'max'), /Unknown member/);
+});
+
+test('team settings add glossary keys, decision owners and AI assistants without editing JSON', () => {
+  const { root } = localTeam();
+  const changed = cli(['team', '--feature', 'billing', '--feature', 'export', '--work-item', 'AB#7', '--ai-client', 'M365 Copilot',
+    '--scope', 'billing-r2', '--responsible', 'anna', '--delegation', 'Approve billing rules', '--canonical-source', 'Work item AB#7', '--yes'], root);
+  assert.equal(changed.status, 0, changed.stderr);
+  assert.match(changed.stdout, /Add feature billing/);
+  assert.doesNotMatch(changed.stdout, /Add feature export/);
+  const manifest = manifestAt(root);
+  assert.deepEqual(manifest.glossary.feature, ['export', 'notifications', 'billing']);
+  assert.ok(manifest.glossary.work_items.includes('AB#7'));
+  assert.equal(manifest.decision_authorities.find(item => item.scope === 'billing-r2').responsible, 'anna');
+  assert.match(fs.readFileSync(path.join(root, 'TEAM.md'), 'utf8'), /M365 Copilot/);
+  const unknown = cli(['team', '--scope', 'x', '--responsible', 'nobody', '--delegation', 'd', '--canonical-source', 'c', '--yes'], root);
+  assert.match(unknown.stderr, /roster handle responsible/);
+  const menu = wizard(['team'], root, ['1', 'notifications, search', '', '2', '2', '5', '']);
+  assert.equal(menu.status, 0, menu.stderr);
+  assert.deepEqual(manifestAt(root).glossary.feature, ['export', 'notifications', 'billing', 'search']);
+  assert.deepEqual(manifestAt(root).glossary.work_item_formats, ['jira']);
+  assert.match(menu.stdout, /Accept Jira work items, such as PROJ-123/);
+});
+
+test('work items are accepted by the tracker format instead of a list of every task', () => {
+  const { root } = localTeam();
+  const own = ownZone(path.join(root, 'members', 'ben'));
+  const date = '2026-11-29';
+  const id = 'PRD-20261129-A001';
+  const workItemErrors = () => checkZone(own).errors.filter(item => item.field === 'work_items');
+  save(own.zone, 'requirements/' + id + '.md', { ...metadata('PRD', id, 'ben', 'Export', date),
+    work_items: ['AB#42', 'AB#5150', 'PROJ-7', 'acme/web#12'] }, '\n# Export\n');
+  assert.deepEqual(workItemErrors().map(item => item.reason), [
+    'not in the team glossary or its work item formats: AB#5150',
+    'not in the team glossary or its work item formats: PROJ-7',
+    'not in the team glossary or its work item formats: acme/web#12',
+  ]);
+  const settings = cli(['team', '--work-item-format', 'azure-devops', '--work-item-format', 'github', '--yes'], root);
+  assert.equal(settings.status, 0, settings.stderr);
+  own.manifest = manifestAt(root);
+  assert.deepEqual(workItemErrors().map(item => item.reason), ['not in the team glossary or its work item formats: PROJ-7']);
+  const standalone = spawnSync(process.execPath, ['scripts/check_context.js'], { cwd: own.zone, encoding: 'utf8' });
+  assert.match(standalone.stdout + standalone.stderr, /PROJ-7/);
+  assert.match(cli(['team', '--work-item-format', 'trello', '--yes'], root).stderr, /work_item_formats must list azure-devops, jira, github/);
+});
+
+test('a terminal checklist marks with Space, toggles all with a, and confirms with Enter', async () => {
+  const { PassThrough } = require('node:stream');
+  const { multiSelect } = require('../lib/select');
+  const pick = async (keys, checked) => {
+    const input = new PassThrough();
+    input.setRawMode = () => {};
+    const output = new PassThrough();
+    let shown = '';
+    output.on('data', chunk => { shown += chunk; });
+    const items = ['Copilot', 'Claude', 'Gemini'].map(name => ({ label: name, value: name }));
+    const answer = multiSelect('Assistants?', items, { input, output, checked });
+    for (const key of keys) {
+      await new Promise(resolve => setImmediate(resolve));
+      input.write(key);
+    }
+    return { value: await answer, shown };
+  };
+  const first = await pick(['\x1b[B', ' ', '\r'], ['Copilot']);
+  assert.deepEqual(first.value, ['Copilot', 'Claude']);
+  assert.match(first.shown, /Space mark/);
+  assert.match(first.shown, /Assistants\? \x1b\[36mCopilot, Claude/);
+  assert.deepEqual((await pick([' ', '\r'], ['Copilot'])).value, []);
+  assert.deepEqual((await pick(['a', '\r'])).value, ['Copilot', 'Claude', 'Gemini']);
+  assert.deepEqual((await pick(['a', 'a', '\r'])).value, []);
+  await assert.rejects(pick(['\x03']), /Stopped/);
+});
+
+test('a terminal choice moves with arrow keys, jumps by digit and picks with Enter', async () => {
+  const { PassThrough } = require('node:stream');
+  const { select } = require('../lib/select');
+  const pick = async keys => {
+    const input = new PassThrough();
+    const raw = [];
+    input.setRawMode = value => raw.push(value);
+    const output = new PassThrough();
+    let shown = '';
+    output.on('data', chunk => { shown += chunk; });
+    const items = [{ label: 'SharePoint', value: 'sharepoint' }, { label: 'Local', value: 'local' }, { label: 'Other', value: 'other' }];
+    const answer = select('Where?', items, { input, output });
+    for (const key of keys) {
+      await new Promise(resolve => setImmediate(resolve));
+      input.write(key);
+    }
+    return { value: await answer, raw, shown };
+  };
+  const down = await pick(['\x1b[B', '\r']);
+  assert.equal(down.value, 'local');
+  assert.deepEqual(down.raw, [true, false]);
+  assert.match(down.shown, /❯ SharePoint/);
+  assert.match(down.shown, /Where\? \x1b\[36mLocal/);
+  assert.equal((await pick(['\x1b[A', '\r'])).value, 'other');
+  assert.equal((await pick(['j', 'j', 'k', '\r'])).value, 'local');
+  assert.equal((await pick(['3', '\r'])).value, 'other');
+  await assert.rejects(pick(['\x03']), /Stopped/);
 });

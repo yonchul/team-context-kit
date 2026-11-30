@@ -14,14 +14,14 @@ In the synthetic demo use the HEAD values of the independent repos for the two c
 {
   "class": "incompatible_claims",
   "subject": "r1-export-format",
-  "ask": "yaroslav",
+  "ask": "ben",
   "question": "Which format is authoritative for customer export in R1?",
   "consequence": "The export screen and validation tests would implement different formats.",
   "evidence": [
     {
-      "record": "yaroslav:PRD-20261129-0001",
+      "record": "ben:PRD-20261129-0001",
       "path": "requirements/PRD-20261129-0001.md",
-      "revision": "<Yaroslav's commit SHA>",
+      "revision": "<Ben's commit SHA>",
       "locator": "Requirements",
       "quote": "CSV is the only export format for R1."
     },
