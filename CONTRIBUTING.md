@@ -39,3 +39,4 @@ Try your change against the synthetic demo with `ctx demo`, or walk through the 
 | `fixtures/` | Example configuration and synthetic demo data. |
 | `test/` | The test suite. |
 | `docs/` | User guides. |
+| `plans/` | Implementation plans for designed but unstarted work. Not part of the npm package. |

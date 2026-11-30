@@ -141,7 +141,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Limitations
 
-- SharePoint with OneDrive is the only shared storage. A local folder is for trials and training.
+- SharePoint with OneDrive is the only shared storage. A local folder is for trials and training. Google Drive and a Git repository per member are planned: see the [implementation plans](plans/README.md).
 - Write protection between people depends on your SharePoint permissions and must be verified with two accounts. [Pilot guide](docs/pilot.md)
 - Each computer keeps its own map of teammates. Members run `ctx join` again after someone joins.
 - Assistant behavior depends on the client and model. The workflow is verified with GitHub Copilot in VS Code.
