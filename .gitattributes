@@ -1,0 +1,6 @@
+# Keep LF in the working tree on every system. The kit reads shipped skills,
+# rules and checker code as LF, and Git on Windows would otherwise check them out with CRLF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
