@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- `ctx init` no longer stops with `Invalid skill front matter` when the kit is checked out on Windows with CRLF line endings or a BOM. Shipped skills, rules and checker code are read as LF without a BOM, so installed files and checker baselines are identical on every system. The repository now has a `.gitattributes` that keeps LF.
 - Reading a peer's Git history no longer runs a `gpg.program` from the peer's `.git/config` (`log.showSignature` is disabled), and `status` ignores submodules.
 - With an active topic, alignment counts peer records that match no key, reference or term as covered (`coverage.unmatched`) instead of paging every peer record. Each topic, including the scan without one, keeps its own cursor in `peers-seen.json` (up to 50 per peer), so returning to a topic continues from its own history and still reports deletions that another topic filtered out. A new topic starts full coverage. Cursors from earlier builds are split into the completed scan under its `topic` and any scan in progress under its `pending.topic`, so an interrupted first scan resumes instead of repeating its first page. A `related` link matches without an active record ID.
 - Search, alignment and finding checks keep working for remaining members after a peer is archived.

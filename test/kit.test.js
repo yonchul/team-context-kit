@@ -1037,3 +1037,37 @@ test('a terminal choice moves with arrow keys, jumps by digit and picks with Ent
   assert.equal((await pick(['3', '\r'])).value, 'other');
   await assert.rejects(pick(['\x03']), /Stopped/);
 });
+
+test('a kit checked out with CRLF line endings and a BOM installs the same files as an LF checkout', () => {
+  const copy = sandbox();
+  for (const entry of ['lib', 'assets', 'package.json']) {
+    fs.cpSync(path.join(__dirname, '..', entry), path.join(copy, entry), { recursive: true });
+  }
+  // Reproduce a Windows checkout with core.autocrlf=true, plus an editor that added a BOM.
+  for (const relative of ['package.json', ...['lib', 'assets'].flatMap(dir => fs.readdirSync(path.join(copy, dir), { recursive: true })
+    .map(name => path.join(dir, name)))]) {
+    const file = path.join(copy, relative);
+    if (!fs.statSync(file).isFile()) continue;
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\r?\n/g, '\r\n'));
+  }
+  const skill = path.join(copy, 'assets', 'skills', 'ctx-alignment', 'SKILL.md');
+  fs.writeFileSync(skill, '﻿' + fs.readFileSync(skill, 'utf8'));
+  assert.ok(fs.readFileSync(skill, 'utf8').startsWith('﻿---\r\n'));
+
+  const team = { team_id: 'demo-team' };
+  const member = { handle: 'anna' };
+  const digests = files => Object.fromEntries([...files]
+    .filter(([file]) => /skills\/|^rules\/|^scripts\/|AGENTS\.md$|START-HERE\.md$/.test(file))
+    .map(([file, contents]) => [file, digest(contents.toString())]));
+  const script = "const { zoneFiles } = require(process.argv[1] + '/lib/templates');" +
+    "const { digest } = require(process.argv[1] + '/lib/files');" +
+    "const files = zoneFiles(JSON.parse(process.argv[2]), JSON.parse(process.argv[3]));" +
+    "console.log(JSON.stringify(Object.fromEntries([...files].filter(([file]) => /skills\\/|^rules\\/|^scripts\\/|AGENTS\\.md$|START-HERE\\.md$/.test(file))" +
+    ".map(([file, contents]) => [file, digest(contents.toString())]))));";
+  const result = spawnSync(process.execPath, ['-e', script, copy, JSON.stringify(team), JSON.stringify(member)], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+
+  const expected = digests(require('../lib/templates').zoneFiles(team, member));
+  assert.ok(Object.keys(expected).some(file => file.endsWith('ctx-alignment/SKILL.md')));
+  assert.deepEqual(JSON.parse(result.stdout), expected);
+});
