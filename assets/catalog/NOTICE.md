@@ -6,7 +6,7 @@ The skills in this folder were written for team-context-kit. Several were adapte
 
 - Source: https://github.com/anthropics/knowledge-work-plugins at commit 93a4bd1e3f6d2fcdb8a826e036fe4a2c2fa006c6
 - License: Apache License 2.0, the same license as this kit (see `LICENSE` at the root of the kit).
-- Used: product-management/skills/write-spec, roadmap-update, sprint-planning, stakeholder-update, synthesize-research, metrics-review; design/skills/research-synthesis, design-critique, accessibility-review, design-handoff, ux-copy; engineering/skills/architecture, system-design, tech-debt, testing-strategy, standup.
+- Used: product-management/skills/write-spec, roadmap-update, sprint-planning, stakeholder-update, synthesize-research, metrics-review; design/skills/research-synthesis, design-critique, accessibility-review, design-handoff, ux-copy; engineering/skills/architecture, system-design, tech-debt, testing-strategy, standup, code-review.
 
 ## github/awesome-copilot
 
