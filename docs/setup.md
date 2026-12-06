@@ -144,7 +144,7 @@ Members do nothing. On their computers `ctx` runs the copy in `.ctx/kit` wheneve
 
 Check the rollout with `ctx status` in the team folder: it lists the members still waiting to upgrade.
 
-Teams created before this version have no `.ctx/kit` and their members' instructions do not have the check yet. Run `ctx upgrade --team` once, and ask each member to run `ctx upgrade` once in their own folder; later upgrades need no member action.
+Teams created before this version have no `.ctx/kit`, and their members' kit and instructions do not have the check yet. Once, after `ctx upgrade --team`, each member runs `node ../../.ctx/kit/bin/ctx.js upgrade --commit` in their own folder (or installs the new kit and runs `ctx upgrade --commit`). Later upgrades need no member action.
 
 ## Try everything on one laptop
 
