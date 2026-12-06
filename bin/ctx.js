@@ -893,6 +893,7 @@ async function team() {
       delegation: required(options.delegation, '--delegation'), canonical_source: required(options['canonical-source'], '--canonical-source'),
     });
   }
+  let rolesSaved = false;
   if (!Object.values(changes).some(list => list.length)) {
     describeTeam(manifest);
     if (!interactive) {
@@ -914,7 +915,7 @@ async function team() {
         if (!members.length) { console.log('No members yet. Add them with ctx onboard.'); continue; }
         const handle = await choose('Whose roles?', members.map(item => ({ label: item.display_name + ', ' + item.roles.join(', ') + ' (' + item.handle + ')', value: item.handle })));
         const current = manifestAt(root);
-        await changeRoles(root, current, memberAt(current, handle));
+        rolesSaved = await changeRoles(root, current, memberAt(current, handle)) || rolesSaved;
         continue;
       }
       if (choice === 'glossary') {
@@ -928,9 +929,10 @@ async function team() {
       if (choice === 'ai') changes.ai_clients.push(...await askAssistants(manifest.allowed_ai_clients));
     }
   }
-  const plan = planTeamSettings(manifest, changes);
+  // A role change in the menu is saved at once, so the other settings are planned on top of the saved manifest.
+  const plan = planTeamSettings(rolesSaved ? manifestAt(root) : manifest, changes);
   if (!plan.changed) {
-    console.log('Nothing to change.');
+    console.log(rolesSaved ? 'No other settings to save.' : 'Nothing to change.');
     return;
   }
   console.log('\nChanges:');
@@ -946,9 +948,11 @@ async function team() {
 async function changeRoles(root, manifest, member) {
   if (member.state === 'archived') throw new Error('The member is archived');
   const roles = await askRoles(member.roles);
-  if (JSON.stringify(roles) === JSON.stringify(member.roles)) {
-    console.log('Nothing to change.');
-    return;
+  // The same roles in another spelling or order, such as "team lead" and "Team Lead", are not a change.
+  const names = list => [...new Set(list.map(text => matchRole(text)?.label ?? text))].sort().join('\n');
+  if (names(roles) === names(member.roles)) {
+    console.log('The roles stay the same: ' + member.roles.join(', ') + '.');
+    return false;
   }
   const before = skillSet(member);
   const after = skillSet({ ...member, roles });
@@ -958,11 +962,13 @@ async function changeRoles(root, manifest, member) {
   if (added.length) console.log('  Skills added:   ' + added.join(', '));
   if (removed.length) console.log('  Skills removed: ' + removed.join(', '));
   if (!added.length && !removed.length) console.log('  The skills stay the same.');
-  if (!await approved('Save the new roles?', true)) return;
+  if (!await approved('Save the new roles?', true)) return false;
   assertManifestUnchanged(root, manifest);
   const next = { ...manifest, members: manifest.members.map(item => item.handle === member.handle ? { ...item, roles } : item) };
   atomicWrite(zonePath(root, 'manifest.json'), jsonWrite(next));
-  console.log('Saved. ' + member.display_name.split(/\s+/)[0] + '\'s assistant applies the skills at the start of the next session (ctx status, then ctx upgrade).');
+  console.log('Saved.' + (added.length || removed.length
+    ? ' ' + member.display_name.split(/\s+/)[0] + '\'s assistant applies the skills at the start of the next session (ctx status, then ctx upgrade).' : ''));
+  return true;
 }
 
 async function administer(command) {
@@ -1108,8 +1114,18 @@ function printSkills(context) {
   line('My skills:', report.personal.map(skill => skill.name + (skill.problem ? ' (' + skill.problem + ')' : '')));
   if (personal.changed) console.log('           Not yet copied to the assistant folders: run ctx skills sync');
   console.log('\nMore skills you can add with ctx skills add NAME:');
-  for (const item of report.available) console.log('  ' + item.name + ': ' + item.description);
-  if (!report.available.length) console.log('  none');
+  // People get one short line per skill, once, under the first role that has it. Agents read full descriptions with --json.
+  const listed = new Set();
+  for (const role of roleCatalog().roles) {
+    const items = report.available.filter(item => role.skills.includes(item.name) && !listed.has(item.name));
+    if (!items.length) continue;
+    console.log('  ' + role.label);
+    for (const item of items) {
+      listed.add(item.name);
+      console.log('    ' + item.name.padEnd(26) + ' ' + item.description.split(/: |\. Use when/)[0]);
+    }
+  }
+  if (!listed.size) console.log('  none');
 }
 
 async function skillsCommand(context, subcommand, names) {

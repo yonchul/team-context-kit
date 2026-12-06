@@ -1451,3 +1451,33 @@ test('a zone from the previous kit gets its role skills with the upgrade', () =>
   assert.ok(skillsIn(zone).includes('ctx-story-refine') && skillsIn(zone).includes('ctx-skill-author'));
   assert.equal(JSON.parse(run(['status', '--json'], zone, env).stdout).required_action, 'none');
 });
+
+test('the team menu keeps other settings entered before a role change', () => {
+  const { root, location } = localTeam();
+  const state = path.join(location, 'device');
+  const both = wizard(['team'], root, ['1', 'billing', '', '5', '2', 'QA', 'y', '6', 'y'], state);
+  assert.equal(both.status, 0, both.stderr);
+  assert.deepEqual(memberAt(manifestAt(root), 'anna').roles, ['QA']);
+  assert.ok(manifestAt(root).glossary.feature.includes('billing'));
+  // Another spelling of the same role is not a change, and is not saved.
+  const before = fs.readFileSync(path.join(root, 'manifest.json'), 'utf8');
+  const same = cli(['team', '--handle', 'anna', '--role', 'qa', '--yes'], root);
+  assert.match(same.stdout, /The roles stay the same: QA/);
+  assert.equal(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'), before);
+  // A custom role changes no skills, so nothing is announced for the assistant.
+  const custom = wizard(['team'], root, ['5', '2', 'QA, Data Steward', 'y', '6'], state);
+  assert.match(custom.stdout, /The skills stay the same/);
+  assert.doesNotMatch(custom.stdout, /assistant applies the skills|Nothing to change/);
+  assert.match(custom.stdout, /No other settings to save/);
+});
+
+test('ctx skills prints each available skill once, in one short line', () => {
+  const { root } = localTeam();
+  const zone = path.join(root, 'members', 'anna');
+  const { available } = JSON.parse(cli(['skills', '--json'], zone).stdout);
+  const text = cli(['skills'], zone).stdout;
+  const list = text.slice(text.indexOf('More skills'));
+  assert.doesNotMatch(list, /Use when/);
+  for (const { name } of available) assert.equal(list.split('\n').filter(line => line.trim().split(' ')[0] === name).length, 1, name);
+  assert.match(list, /\n  Architect\n/);
+});

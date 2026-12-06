@@ -87,7 +87,7 @@ In a personal zone, the member (usually through the assistant) runs:
 
 | Command | What it does |
 | --- | --- |
-| `ctx skills` | Lists the member's roles, the installed skills by origin (core, role, added, personal) and the kit skills that can be added, with their descriptions. `--json` for agents. |
+| `ctx skills` | Lists the member's roles, the installed skills by origin (core, role, added, personal) and the kit skills that can be added, grouped by role with a short line each. `--json` gives agents the full descriptions. |
 | `ctx skills add ctx-adr` | Installs a kit skill that the member's roles do not include. |
 | `ctx skills remove ctx-process-flow` | Removes a role skill or an added skill. Core skills stay. |
 
