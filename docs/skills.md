@@ -84,6 +84,17 @@ Every member has these, whatever their roles.
 | `ctx-skill-author` | Create or adjust the owner's own skill in my-skills/, from a repeated task or a kit skill they want to change |
 | `ctx-update` | Apply an agreed change to an existing personal record while preserving its ID, history, and sources |
 
+## Wiki skills
+
+Installed when the team has a [domain wiki](wiki.md). They cannot be removed one by one.
+
+| Skill | Who | What it does |
+| --- | --- | --- |
+| `ctx-domain` | Everyone | Answer a domain question from the wiki, with sources |
+| `ctx-wiki-submit` | Everyone | Submit a document, a link or a correction to the inbox |
+| `ctx-wiki-ingest` | Curators | Turn documents and links into wiki pages |
+| `ctx-wiki-lint` | Curators | Find outdated links, replaced sources and statements that drifted |
+
 ## Add or remove kit skills
 
 In a personal zone, the member (usually through the assistant) runs:

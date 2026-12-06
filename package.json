@@ -1,6 +1,6 @@
 {
   "name": "team-context-kit",
-  "version": "1.0.0-beta.4",
+  "version": "1.0.0-beta.5",
   "description": "Shared project memory for teams that work with AI assistants: personal Markdown and Git zones, conflict detection and verified decisions",
   "license": "Apache-2.0",
   "repository": {

@@ -129,6 +129,7 @@ For SharePoint, the administrator gives the project group Contribute on `request
 - **Link notes to a task tracker.** Another task number format.
 - **Set who decides a topic.** For example, `export-r1`: the member who approves it, what they may approve, and where the decision is recorded. Decision owners must already be members.
 - **Add approved AI assistants.**
+- **Choose the wiki curators.** Shown when the team has a [domain wiki](wiki.md).
 - **Change a member's roles and skills.** Pick the member and mark their roles. The kit shows which skills are added and removed. The member's assistant applies them at the start of the next session, the same way as a kit upgrade. For scripts: `ctx team --handle anna --role "Business Analyst" --role QA --yes`. [Skills by role](skills.md)
 
 Each change is shown before it is saved. Members see it after sync.

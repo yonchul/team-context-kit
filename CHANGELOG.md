@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-beta.5
+
+- **Domain wiki (optional).** A shared folder, `knowledge/`, of reference knowledge after Andrej Karpathy's LLM Wiki pattern. Members submit documents and links, curators' assistants turn them into linked pages with a source for every statement, and every assistant answers from them. The administrator creates it with `ctx wiki init` or in `ctx init` and chooses the curators in `ctx team`. Four new skills: `ctx-domain` and `ctx-wiki-submit` for everyone, `ctx-wiki-ingest` and `ctx-wiki-lint` for curators. Teams without a wiki get no new files or skills. [Domain wiki](docs/wiki.md)
+- **`ctx wiki`.** `start`, `finish` and `cancel` run a curator's session, one curator at a time, with the history on the curator's computer. `check` reports statements without a source, changed quotations, broken links and conflict copies.
+- `ctx search` lists wiki matches apart from project records, and `ctx doctor` checks the wiki folder.
+
 ## 1.0.0-beta.4
 
 - **Wider role skill sets.** Every role now brings 6 to 10 skills instead of 3 to 5, mostly by sharing skills between roles. Team Lead goes from 3 to 10 and adds release scope, stakeholder updates, story refinement, technical breakdown and tech debt. Members get the new skills with `ctx upgrade`; skills they removed stay removed. [Skills by role](docs/skills.md)
