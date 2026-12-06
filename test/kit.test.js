@@ -958,7 +958,7 @@ test('team settings add glossary keys, decision owners and AI assistants without
   assert.match(fs.readFileSync(path.join(root, 'TEAM.md'), 'utf8'), /M365 Copilot/);
   const unknown = cli(['team', '--scope', 'x', '--responsible', 'nobody', '--delegation', 'd', '--canonical-source', 'c', '--yes'], root);
   assert.match(unknown.stderr, /roster handle responsible/);
-  const menu = wizard(['team'], root, ['1', 'notifications, search', '', '2', '2', '5', '']);
+  const menu = wizard(['team'], root, ['1', 'notifications, search', '', '2', '2', '6', '']);
   assert.equal(menu.status, 0, menu.stderr);
   assert.deepEqual(manifestAt(root).glossary.feature, ['export', 'notifications', 'billing', 'search']);
   assert.deepEqual(manifestAt(root).glossary.work_item_formats, ['jira']);
@@ -1271,4 +1271,183 @@ test('ctx status in the team folder compares the installed kit with the latest r
   const unreachable = run(['status', '--json'], root, { CTX_LATEST_URL: 'http://127.0.0.1:9/none' });
   assert.equal(unreachable.status, 0, unreachable.stderr);
   assert.equal(JSON.parse(unreachable.stdout).kit.latest, null);
+});
+
+const skillsIn = zone => fs.existsSync(path.join(zone, '.github', 'skills')) ? fs.readdirSync(path.join(zone, '.github', 'skills')).sort() : [];
+
+test('each zone gets the core skills and the skills of its roles in every assistant folder', () => {
+  const { root } = localTeam();
+  const { roleCatalog, coreSkills, catalogNames, skillSet } = require('../lib/skills');
+  const anna = path.join(root, 'members', 'anna');
+  const ben = path.join(root, 'members', 'ben');
+  const ba = roleCatalog().roles.find(role => role.key === 'business-analyst').skills;
+  const po = roleCatalog().roles.find(role => role.key === 'product-owner').skills;
+  assert.deepEqual(skillsIn(anna), [...coreSkills(), ...ba].sort());
+  assert.deepEqual(skillsIn(ben), [...coreSkills(), ...po].sort());
+  for (const dir of ['.github', '.agents', '.claude', '.cursor']) assert.ok(fs.existsSync(path.join(anna, dir, 'skills', 'ctx-code-verify', 'SKILL.md')));
+  // Every catalog skill is used by a role, has valid front matter and fits the assistants' description limit.
+  const used = new Set(roleCatalog().roles.flatMap(role => role.skills));
+  for (const name of catalogNames()) {
+    assert.ok(used.has(name), name + ' is in no role');
+    const text = fs.readFileSync(path.join(__dirname, '..', 'assets', 'catalog', name, 'SKILL.md'), 'utf8');
+    const description = text.match(/^description: '(.*)'$/m)?.[1];
+    assert.ok(description && description.length <= 1024 && /Use when/.test(description), name);
+    assert.match(text, new RegExp('^name: ' + name + '$', 'm'));
+  }
+  // Roles match by label or alias in any case; anything else is a custom role with the core skills only.
+  assert.deepEqual(skillSet({ roles: ['ba'] }).roles, ['Business Analyst']);
+  assert.deepEqual(skillSet({ roles: ['  Тімлід '] }).roles, ['Team Lead']);
+  assert.deepEqual(skillSet({ roles: ['Project Manager'] }).all, coreSkills());
+  const added = cli(['onboard', '--display-name', 'Pat Example', '--email', 'pat@example.test', '--role', 'Scrum Master', '--yes'], root);
+  assert.equal(added.status, 0, added.stderr);
+  assert.match(added.stdout, /no listed role: core skills only/);
+  assert.deepEqual(skillsIn(path.join(root, 'members', 'pat')), coreSkills());
+});
+
+test('a role change reaches the zone through ctx status and ctx upgrade', () => {
+  const { root, location } = localTeam();
+  const env = { CTX_STATE_DIR: path.join(location, 'device') };
+  const zone = path.join(root, 'members', 'anna');
+  assert.equal(run(['join', '--initial-commit', '--yes'], zone, env).status, 0);
+  const status = () => JSON.parse(run(['status', '--json'], zone, env).stdout);
+  assert.equal(status().required_action, 'none');
+  assert.deepEqual(status().skills.roles, ['Business Analyst']);
+
+  const changed = run(['team', '--handle', 'anna', '--role', 'QA', '--yes'], root, env);
+  assert.equal(changed.status, 0, changed.stderr);
+  assert.match(changed.stdout, /Skills added: +ctx-bug-report/);
+  assert.match(changed.stdout, /Skills removed: +ctx-code-verify/);
+  assert.deepEqual(memberAt(manifestAt(root), 'anna').roles, ['QA']);
+  assert.equal(status().required_action, 'upgrade');
+  // Work commands are not blocked by a role change; the agent applies it first by rule.
+  assert.equal(run(['search', 'export'], zone, env).status, 0);
+
+  const upgraded = run(['upgrade', '--yes', '--commit'], zone, env);
+  assert.equal(upgraded.status, 0, upgraded.stderr);
+  const { roleCatalog, coreSkills } = require('../lib/skills');
+  assert.deepEqual(skillsIn(zone), [...coreSkills(), ...roleCatalog().roles.find(role => role.key === 'qa').skills].sort());
+  assert.ok(!fs.existsSync(path.join(zone, '.claude', 'skills', 'ctx-process-flow')));
+  assert.equal(status().required_action, 'none');
+  assert.equal(git(zone, ['status', '--porcelain']).stdout, '');
+  assert.match(git(zone, ['log', '-1', '--format=%s']).stdout, /Upgrade kit templates/);
+});
+
+test('members add and remove kit skills, and an edited skill is kept as a conflict', () => {
+  const { root, location } = localTeam();
+  const env = { CTX_STATE_DIR: path.join(location, 'device') };
+  const zone = path.join(root, 'members', 'anna');
+  assert.equal(run(['join', '--initial-commit', '--yes'], zone, env).status, 0);
+  const list = JSON.parse(run(['skills', '--json'], zone, env).stdout);
+  assert.ok(list.available.some(item => item.name === 'ctx-adr' && /architecture decision/.test(item.description)));
+  assert.ok(!list.available.some(item => item.name === 'ctx-story-refine'));
+
+  const add = run(['skills', 'add', 'ctx-adr', '--yes', '--commit'], zone, env);
+  assert.equal(add.status, 0, add.stderr);
+  assert.ok(fs.existsSync(path.join(zone, '.github', 'skills', 'ctx-adr', 'SKILL.md')));
+  assert.match(git(zone, ['log', '-1', '--format=%s']).stdout, /Add skills: ctx-adr/);
+  const remove = run(['skills', 'remove', 'ctx-process-flow', '--yes', '--commit'], zone, env);
+  assert.equal(remove.status, 0, remove.stderr);
+  assert.ok(!fs.existsSync(path.join(zone, '.github', 'skills', 'ctx-process-flow')));
+  assert.deepEqual(jsonRead(fs.readFileSync(path.join(zone, '.ctx-zone.json'), 'utf8')).skills, { added: ['ctx-adr'], removed: ['ctx-process-flow'] });
+  // The choices survive a later upgrade, and status stays quiet.
+  assert.equal(JSON.parse(run(['status', '--json'], zone, env).stdout).required_action, 'none');
+  assert.match(run(['skills', 'remove', 'ctx-search', '--yes'], zone, env).stderr, /core skill/);
+  assert.match(run(['skills', 'add', 'ctx-nope', '--yes'], zone, env).stderr, /No skill ctx-nope/);
+
+  // An owner's edit inside a kit skill that is about to go away is not deleted silently.
+  const edited = path.join(zone, '.cursor', 'skills', 'ctx-adr', 'SKILL.md');
+  fs.writeFileSync(edited, fs.readFileSync(edited, 'utf8').replace('# Write an architecture decision record', '# My ADR way'));
+  const conflict = run(['skills', 'remove', 'ctx-adr', '--yes'], zone, env);
+  assert.equal(conflict.status, 1);
+  assert.match(conflict.stderr, /no longer assigned to the zone, but it was edited/);
+  assert.ok(fs.existsSync(edited));
+});
+
+test('personal skills in my-skills are copied to the assistant folders and survive upgrades', () => {
+  const { root, location } = localTeam();
+  const env = { CTX_STATE_DIR: path.join(location, 'device') };
+  const zone = path.join(root, 'members', 'anna');
+  assert.equal(run(['join', '--initial-commit', '--yes'], zone, env).status, 0);
+  const write = (name, text) => {
+    fs.mkdirSync(path.join(zone, 'my-skills', name), { recursive: true });
+    fs.writeFileSync(path.join(zone, 'my-skills', name, 'SKILL.md'), text);
+  };
+  write('refine-ado', "---\nname: refine-ado\ndescription: 'Refine Azure DevOps stories the way Anna likes. Use when refining.'\n---\n\n# Refine\n");
+  fs.writeFileSync(path.join(zone, 'my-skills', 'refine-ado', 'checklist.md'), '- one\n');
+  write('ctx-mine', "---\nname: ctx-mine\ndescription: 'x'\n---\n");
+  const status = () => JSON.parse(run(['status', '--json'], zone, env).stdout);
+  assert.equal(status().required_action, 'sync_skills');
+
+  const sync = run(['skills', 'sync'], zone, env);
+  assert.equal(sync.status, 1, 'a skill with a reserved name is reported');
+  assert.match(sync.stderr, /my-skills\/ctx-mine: names starting with ctx- belong to the kit/);
+  for (const dir of ['.github', '.agents', '.claude', '.cursor']) {
+    assert.equal(fs.readFileSync(path.join(zone, dir, 'skills', 'refine-ado', 'checklist.md'), 'utf8'), '- one\n');
+    assert.ok(!fs.existsSync(path.join(zone, dir, 'skills', 'ctx-mine')));
+  }
+  fs.rmSync(path.join(zone, 'my-skills', 'ctx-mine'), { recursive: true });
+  assert.equal(status().required_action, 'none');
+  // Personal skills are not part of the kit's managed files.
+  const upgraded = run(['upgrade', '--yes'], zone, env);
+  assert.match(upgraded.stdout, /current/);
+  assert.ok(fs.existsSync(path.join(zone, '.github', 'skills', 'refine-ado', 'SKILL.md')));
+
+  // A deleted personal skill disappears from the assistant folders; a foreign folder is never taken over.
+  fs.rmSync(path.join(zone, 'my-skills', 'refine-ado'), { recursive: true });
+  fs.mkdirSync(path.join(zone, '.claude', 'skills', 'handmade'), { recursive: true });
+  fs.writeFileSync(path.join(zone, '.claude', 'skills', 'handmade', 'SKILL.md'), 'mine\n');
+  write('handmade', "---\nname: handmade\ndescription: 'Use when testing.'\n---\n");
+  const again = run(['skills', 'sync'], zone, env);
+  assert.match(again.stderr, /handmade: .*already exists and was not made from my-skills/);
+  assert.ok(!fs.existsSync(path.join(zone, '.github', 'skills', 'refine-ado')));
+  assert.equal(fs.readFileSync(path.join(zone, '.claude', 'skills', 'handmade', 'SKILL.md'), 'utf8'), 'mine\n');
+  assert.equal(jsonRead(fs.readFileSync(path.join(zone, '.ctx-zone.json'), 'utf8')).personal_skills, undefined);
+});
+
+test('roles are picked from the list by number or name, and a linked code repository is read-only in the workspace', () => {
+  const { root, location } = localTeam();
+  const state = path.join(location, 'device');
+  const picked = wizard(['onboard'], root, ['y', 'Kim Example', 'kim@example.test', '6, Data Steward', '', 'y', 'n'], state);
+  assert.equal(picked.status, 0, picked.stderr);
+  assert.deepEqual(memberAt(manifestAt(root), 'kim').roles, ['Tech Lead', 'Data Steward']);
+  assert.match(picked.stdout, /Tech Lead: 4 role skill\(s\)/);
+
+  const zone = path.join(root, 'members', 'anna');
+  const env = { CTX_STATE_DIR: state };
+  assert.equal(run(['join', '--initial-commit', '--yes'], zone, env).status, 0);
+  const code = fs.realpathSync(fs.mkdtempSync(path.join(location, 'repo-')));
+  assert.equal(run(['repo', 'add', code], zone, env).status, 0);
+  const paths = devicePaths(root, manifestAt(root), 'anna', state);
+  const workspace = JSON.parse(fs.readFileSync(paths.workspace, 'utf8'));
+  assert.ok(workspace.folders.some(folder => folder.path === code && /^Code: /.test(folder.name)));
+  assert.equal(workspace.settings['files.readonlyInclude'][code.split(path.sep).join('/') + '/**'], true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(paths.map, 'utf8')).repos, [code]);
+  assert.match(run(['repo', 'add', root], zone, env).stderr, /outside the team library/);
+  assert.equal(run(['repo', 'remove', code], zone, env).status, 0);
+  assert.ok(!JSON.parse(fs.readFileSync(paths.workspace, 'utf8')).folders.some(folder => folder.path === code));
+});
+
+test('a zone from the previous kit gets its role skills with the upgrade', () => {
+  const { root, location } = localTeam();
+  const env = { CTX_STATE_DIR: path.join(location, 'device') };
+  const zone = path.join(root, 'members', 'anna');
+  // Simulate a beta.2 zone: only the core skills, no ctx-skill-author, and an older version everywhere.
+  const identityPath = path.join(zone, '.ctx-zone.json');
+  const identity = jsonRead(fs.readFileSync(identityPath, 'utf8'));
+  const { coreSkills } = require('../lib/skills');
+  for (const relative of Object.keys(identity.managed)) {
+    const name = relative.split('/')[2];
+    if (relative.includes('/skills/') && (!coreSkills().includes(name) || name === 'ctx-skill-author')) {
+      delete identity.managed[relative];
+      fs.rmSync(path.dirname(path.join(zone, relative)), { recursive: true, force: true });
+    }
+  }
+  fs.writeFileSync(identityPath, jsonWrite(identity));
+  assert.equal(run(['join', '--initial-commit', '--yes'], zone, env).status, 0);
+  assert.equal(JSON.parse(run(['status', '--json'], zone, env).stdout).required_action, 'upgrade');
+  const preview = run(['upgrade'], zone, env, '');
+  assert.match(preview.stdout, /new file mode[\s\S]*ctx-story-refine/);
+  assert.equal(run(['upgrade', '--yes', '--commit'], zone, env).status, 0);
+  assert.ok(skillsIn(zone).includes('ctx-story-refine') && skillsIn(zone).includes('ctx-skill-author'));
+  assert.equal(JSON.parse(run(['status', '--json'], zone, env).stdout).required_action, 'none');
 });

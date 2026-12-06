@@ -8,13 +8,16 @@ const { spawn, spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { createInterface } = require('node:readline/promises');
 const { manifestAt, memberAt, memberRelative, teamRoot, ownZone, workItemFormats } = require('../lib/model');
-const { zonePath, jsonWrite, atomicWrite, nonempty, object } = require('../lib/files');
+const { zonePath, jsonWrite, atomicWrite, nonempty, object, inside } = require('../lib/files');
 const {
   readInput, rosterFrom, planInit, applyInit, publicPaths, accessChecklist, planMember, applyMember, joinAccount, inspectJoin, zoneIdentity,
   applyJoin, planUpgrade, showDiff, applyUpgrade, offboardPlan, applyOffboard, assertManifestUnchanged,
 } = require('../lib/lifecycle');
 const { version } = require('../lib/templates');
-const { devicePaths, refreshWorkspace, approvedPeers } = require('../lib/workspace');
+const { devicePaths, refreshWorkspace, approvedPeers, linkedRepos, saveRepos } = require('../lib/workspace');
+const {
+  roleCatalog, matchRole, memberRoles, skillSet, cleanChoices, catalogNames, skillDescription, personalSkills, planPersonalSync, applyPersonalSync, agentDirs,
+} = require('../lib/skills');
 const { git, status } = require('../lib/git');
 const { installKit, teamKit, kitBinary, compareVersions, runningFromTeam, zoneState } = require('../lib/kit');
 const { checkZone, printCheck } = require('../lib/check');
@@ -49,6 +52,7 @@ Set up a team (each command asks its questions; every question also has a flag)
               [--approve HANDLE... --decline HANDLE...] [--member FILE] [--json] [--yes]
   ctx team [--root DIR] [--feature KEY... --release KEY... --work-item-format FORMAT... --ai-client NAME...]
            [--scope SCOPE --responsible HANDLE --delegation TEXT --canonical-source TEXT] [--yes]
+  ctx team --handle HANDLE --role ROLE... [--yes]   change a member's roles and with them their skills
   ctx join [--root DIR --handle HANDLE --email EMAIL --account EMAIL --tenant TENANT --roster FILE]
            [--state DIR --single-root --peer HANDLE] [--initial-commit] [--open] [--json] [--yes]
   ctx join --request --display-name NAME --email EMAIL --role ROLE... [--handle HANDLE] [--root DIR] [--yes]
@@ -75,6 +79,10 @@ From your zone
   ctx finding --input FILE [--state DIR] [--yes]
   ctx archive [--older-than DAYS --review-after DAYS --date YYYY-MM-DD]
   ctx archive --id ID... [--restore] [--yes]
+  ctx skills [--json]                    your roles, installed skills and the ones you can add
+  ctx skills add|remove NAME... [--commit] [--yes]
+  ctx skills sync                        copy your own skills from my-skills/ to the assistant folders
+  ctx repo [add|remove PATH]             link a code repository on this computer, read-only in the workspace
   ctx review
   ctx review apply --review-id ID --action commit|stash --message TEXT --path FILE... --yes
 
@@ -241,7 +249,8 @@ const notes = {
   self: ['Your own folder', ['Members get a personal folder for their own notes.', 'Answer no if you only administer the team.']],
   fullName: ['Full name', ['Shown to teammates and used as the author name of Git commits.']],
   email: ['Work email', ['The author email of Git commits.', 'For SharePoint, also the account that gets write access to the personal folder.']],
-  role: ['Role', ['Tells teammates and the agent whom to ask about what.', 'Examples: Product Owner, Business Analyst, Designer']],
+  role: ['Role', ['Tells teammates and the agent whom to ask about what, and picks the skills the assistant gets.',
+    'Each listed role brings its own skills. Other roles get the core skills only. Several roles are fine.']],
   handle: ['Short name', ['The personal folder name and the prefix of record links, such as anna:PRD-20261129-0001.',
     'Lowercase letters, digits and hyphens. Press Enter to accept the suggestion.']],
   create: ['Check the summary', ['Nothing is written until you confirm.', 'Existing files are never overwritten.']],
@@ -384,21 +393,53 @@ async function askMember(manifest, { emailDefault } = {}) {
     given: options.email, fallback: emailDefault, flag: '--email', parse: parseEmail,
     help: 'email',
   });
-  const roles = await askValid('Role (separate several with commas):', {
-    given: options.role?.join(','), flag: '--role',
-    help: 'role',
-    parse: text => {
-      const list = splitList(text).map(item => plainText(item, 'Role'));
-      if (!list.length) throw new Error('Enter at least one role');
-      return list;
-    },
-  });
+  const roles = await askRoles();
   const handle = await askValid('Short name for the personal folder:', {
     given: options.handle, fallback: suggestHandle(display_name, manifest), flag: '--handle',
     parse: text => availableHandle(text.trim(), manifest),
     help: 'handle',
   });
   return memberEntry({ handle, display_name, email, roles });
+}
+
+// Roles come from a fixed list, so each one brings its skills. "Other" takes any text and gets the core skills only.
+async function askRoles(current = []) {
+  const parseText = text => {
+    const list = splitList(text).map(item => plainText(item, 'Role'));
+    if (!list.length) throw new Error('Enter at least one role');
+    return list;
+  };
+  if (options.role) return parseText(options.role.join(','));
+  const roles = roleCatalog().roles;
+  if (!realTerminal()) {
+    // Piped input and scripts answer with numbers from the list or with role names.
+    hint('role');
+    console.log('Roles:');
+    roles.forEach((role, index) => console.log('  ' + (index + 1) + ') ' + role.label));
+    return askValid('Role numbers or names, separated by commas:', {
+      given: undefined, fallback: current.join(', ') || undefined, flag: '--role',
+      parse: text => parseText(splitList(text).map(item => /^\d+$/.test(item) && roles[Number(item) - 1] ? roles[Number(item) - 1].label : item).join(',')),
+    });
+  }
+  for (;;) {
+    const picked = await pickMany('Roles (Space to mark, Enter to confirm):', [
+      ...roles.map(role => ({ label: role.label, value: role.label })),
+      { label: 'Other… (type the role; gets the core skills only)', value: null },
+    ], { checked: current.filter(text => matchRole(text)).map(text => matchRole(text).label), help: 'role' });
+    const named = picked.filter(Boolean);
+    if (picked.includes(null)) {
+      const others = current.filter(text => !matchRole(text));
+      named.push(...parseText(await ask('Other roles, separated by commas:', others.join(', ') || undefined)));
+    }
+    if (named.length) return [...new Set(named)];
+    console.log('Pick at least one role.');
+  }
+}
+
+function describeSkills(member) {
+  const set = skillSet(member);
+  return (set.roles.length ? set.roles.join(', ') + ': ' + set.role.length + ' role skill(s)' : 'no listed role: core skills only') +
+    ' + ' + set.core.length + ' core';
 }
 
 function guessTenant(url) {
@@ -729,6 +770,7 @@ async function addMember(root, entry, request) {
     print({ zones: publicPaths([plan]), access_checklist: accessChecklist() });
   } else {
     console.log('\n' + entry.display_name + ', ' + entry.roles.join(', '));
+    console.log('  Skills:  ' + describeSkills(entry));
     console.log('  Account: ' + entry.email);
     console.log('  Folder:  ' + plan.zone + (plan.existing ? ' (already on the team: only missing files are added)' : ''));
     if (request && manifest.storage.provider === 'sharepoint') {
@@ -840,6 +882,11 @@ async function team() {
     feature: [...options.feature ?? []], release: [...options.release ?? []], work_items: [...options['work-item'] ?? []],
     work_item_formats: [...options['work-item-format'] ?? []], ai_clients: [...options['ai-client'] ?? []], authorities: [],
   };
+  if (options.handle !== undefined || options.role !== undefined) {
+    if (options.handle === undefined || options.role === undefined) throw new Error('Change roles with --handle HANDLE and --role ROLE...');
+    await changeRoles(root, manifest, memberAt(manifest, options.handle));
+    return;
+  }
   if (options.scope !== undefined) {
     changes.authorities.push({
       scope: options.scope, responsible: required(options.responsible, '--responsible'),
@@ -858,9 +905,18 @@ async function team() {
         { label: 'Link notes to a task tracker', value: 'tracker' },
         { label: 'Set who decides a topic', value: 'authority' },
         { label: 'Add approved AI assistants', value: 'ai' },
+        { label: 'Change a member\'s roles and skills', value: 'roles' },
         { label: 'Done', value: 'done' },
       ], 'settings');
       if (choice === 'done') break;
+      if (choice === 'roles') {
+        const members = activeMembers(manifestAt(root));
+        if (!members.length) { console.log('No members yet. Add them with ctx onboard.'); continue; }
+        const handle = await choose('Whose roles?', members.map(item => ({ label: item.display_name + ', ' + item.roles.join(', ') + ' (' + item.handle + ')', value: item.handle })));
+        const current = manifestAt(root);
+        await changeRoles(root, current, memberAt(current, handle));
+        continue;
+      }
       if (choice === 'glossary') {
         hint('feature');
         changes.feature.push(...splitList(await ask('Features, separated by commas:')));
@@ -883,6 +939,30 @@ async function team() {
     applyTeamSettings(root, plan);
     console.log('Saved. Members see the change after sync.');
   }
+}
+
+// The manifest holds each member's roles. The member's agent sees the new skills at its next ctx status
+// and applies them with ctx upgrade, as with a kit upgrade.
+async function changeRoles(root, manifest, member) {
+  if (member.state === 'archived') throw new Error('The member is archived');
+  const roles = await askRoles(member.roles);
+  if (JSON.stringify(roles) === JSON.stringify(member.roles)) {
+    console.log('Nothing to change.');
+    return;
+  }
+  const before = skillSet(member);
+  const after = skillSet({ ...member, roles });
+  console.log('\n' + member.display_name + ': ' + member.roles.join(', ') + ' -> ' + roles.join(', '));
+  const added = after.role.filter(name => !before.role.includes(name));
+  const removed = before.role.filter(name => !after.role.includes(name));
+  if (added.length) console.log('  Skills added:   ' + added.join(', '));
+  if (removed.length) console.log('  Skills removed: ' + removed.join(', '));
+  if (!added.length && !removed.length) console.log('  The skills stay the same.');
+  if (!await approved('Save the new roles?', true)) return;
+  assertManifestUnchanged(root, manifest);
+  const next = { ...manifest, members: manifest.members.map(item => item.handle === member.handle ? { ...item, roles } : item) };
+  atomicWrite(zonePath(root, 'manifest.json'), jsonWrite(next));
+  console.log('Saved. ' + member.display_name.split(/\s+/)[0] + '\'s assistant applies the skills at the start of the next session (ctx status, then ctx upgrade).');
 }
 
 async function administer(command) {
@@ -939,8 +1019,8 @@ async function publishKit(root, manifest) {
   console.log('Follow the rollout with ctx status in the team folder.');
 }
 
-async function upgradeZone(context) {
-  const plan = planUpgrade(context, { replaceChecker: options['replace-checker'] });
+async function upgradeZone(context, { skills, message } = {}) {
+  const plan = planUpgrade(context, { replaceChecker: options['replace-checker'], skills });
   showDiff([...plan.changes, ...plan.conflicts.filter(item => item.installed).map(item => ({
     relative: item.file, before: item.installed, after: item.replacement,
   }))]);
@@ -952,10 +1032,10 @@ async function upgradeZone(context) {
   }
   if (!plan.changes.length) {
     refreshWorkspace(context, options.state);
-    console.log('Managed blocks are current at ' + plan.version);
+    console.log(skills ? 'Nothing to change.' : 'Managed blocks are current at ' + plan.version);
     return;
   }
-  if (!await approved('Apply the managed block update?', true)) return;
+  if (!await approved(skills ? 'Apply this skill change?' : 'Apply the managed block update?', true)) return;
   const paths = plan.changes.map(change => change.relative);
   let edited = [];
   let tracked = true;
@@ -967,7 +1047,7 @@ async function upgradeZone(context) {
   applyUpgrade(plan);
   refreshWorkspace(context, options.state);
   const target = zoneIdentity(context.zone).template_version;
-  console.log('Updated to kit ' + target + ': ' + paths.join(', '));
+  console.log((skills ? 'Updated: ' : 'Updated to kit ' + target + ': ') + describePaths(plan.changes));
   if (!tracked) return;
   if (edited.length) {
     console.log('These files also had unsaved edits: ' + edited.join(', ') + '. Review them in Source Control and commit the update on its own.');
@@ -975,12 +1055,122 @@ async function upgradeZone(context) {
   }
   // The update goes into history as its own commit, apart from the owner's notes.
   if (options.commit || await confirm('Save the update as its own commit?', true)) {
-    git(context.zone, ['add', '--', ...paths]);
-    git(context.zone, ['commit', '--only', '-m', 'Upgrade kit templates to ' + target, '--', ...paths]);
+    commitPaths(context.zone, paths, message ?? 'Upgrade kit templates to ' + target);
     console.log('Saved the update as its own commit.');
   } else {
     console.log('Commit the updated files on their own before other changes.');
   }
+}
+
+// One line for an update: other files by path, skills by name, since each skill sits in four assistant folders.
+function describePaths(changes) {
+  const files = [];
+  const skillChanges = new Map();
+  for (const change of changes) {
+    const match = change.relative.match(/^\.(?:github|agents|claude|cursor)\/skills\/([^/]+)\//);
+    if (!match) files.push(change.relative);
+    else skillChanges.set(match[1], change.after === undefined ? 'removed' : change.before === undefined ? 'added' : 'updated');
+  }
+  const groups = ['added', 'updated', 'removed'].map(kind => [kind, [...skillChanges].filter(([, value]) => value === kind).map(([name]) => name)])
+    .filter(([, names]) => names.length).map(([kind, names]) => 'skills ' + kind + ': ' + names.join(', '));
+  return [files.join(', '), ...groups].filter(Boolean).join('; ');
+}
+
+// Commit exactly these paths. A deleted file that Git never tracked has nothing to commit.
+function commitPaths(zone, paths, message) {
+  const tracked = git(zone, ['ls-files', '--', ...paths]).stdout.split('\n').filter(Boolean);
+  const files = paths.filter(file => fs.existsSync(zonePath(zone, file)) || tracked.includes(file));
+  if (!files.length) return;
+  git(zone, ['add', '-A', '--', ...files]);
+  git(zone, ['commit', '--only', '-m', message, '--', ...files]);
+}
+
+function printSkills(context) {
+  const identity = zoneIdentity(context.zone);
+  const set = skillSet(context.member, identity?.skills);
+  const personal = planPersonalSync(context.zone, identity);
+  const installed = new Set(set.all);
+  const available = catalogNames().filter(name => !installed.has(name));
+  const report = {
+    roles: context.member.roles, matched_roles: set.roles, custom_roles: set.custom,
+    core: set.core, role: set.role, added: set.added, removed: set.removed,
+    personal: personalSkills(context.zone).map(skill => ({ name: skill.name, ...(skill.problem ? { problem: skill.problem } : {}) })),
+    personal_out_of_sync: personal.changed,
+    available: available.map(name => ({ name, description: skillDescription(name) })),
+  };
+  if (options.json) return print(report);
+  const line = (label, list) => console.log(label.padEnd(11) + (list.length ? list.join(', ') : 'none'));
+  console.log('Roles:     ' + context.member.roles.join(', ') + (set.custom.length ? ' (' + set.custom.join(', ') + ': core skills only)' : ''));
+  line('Core:', set.core);
+  line('For roles:', set.role);
+  line('Added:', set.added);
+  line('Removed:', set.removed);
+  line('My skills:', report.personal.map(skill => skill.name + (skill.problem ? ' (' + skill.problem + ')' : '')));
+  if (personal.changed) console.log('           Not yet copied to the assistant folders: run ctx skills sync');
+  console.log('\nMore skills you can add with ctx skills add NAME:');
+  for (const item of report.available) console.log('  ' + item.name + ': ' + item.description);
+  if (!report.available.length) console.log('  none');
+}
+
+async function skillsCommand(context, subcommand, names) {
+  if (!subcommand || subcommand === 'list') return printSkills(context);
+  if (subcommand === 'sync') {
+    const plan = planPersonalSync(context.zone, zoneIdentity(context.zone));
+    for (const item of plan.problems) console.error('my-skills/' + item.name + ': ' + item.problem);
+    if (!plan.changed) {
+      console.log('Your skills are already copied to the assistant folders' + (plan.synced.length ? ': ' + plan.synced.join(', ') : '. my-skills/ is empty.'));
+      if (plan.problems.length) process.exitCode = 1;
+      return;
+    }
+    applyPersonalSync(context.zone, plan);
+    console.log('Copied ' + (plan.synced.join(', ') || 'no skills') + ' to ' + agentDirs.map(dir => dir + '/skills').join(', ') +
+      (plan.removes.length ? '; removed ' + plan.removes.length + ' outdated file(s)' : '') + '. Commit them with your other changes.');
+    if (plan.problems.length) process.exitCode = 1;
+    return;
+  }
+  if (!['add', 'remove'].includes(subcommand)) throw new Error('Use ctx skills, ctx skills add NAME, ctx skills remove NAME or ctx skills sync');
+  if (!names.length) throw new Error('Name the skills, for example: ctx skills ' + subcommand + ' ctx-edge-cases');
+  assertZoneCurrent(context);
+  if (context.manifest.template_version !== version) throw new Error('Run ctx upgrade first.');
+  const identity = zoneIdentity(context.zone);
+  const set = skillSet(context.member, identity.skills);
+  const choices = cleanChoices(identity.skills);
+  for (const name of names) {
+    if (set.core.includes(name)) throw new Error(name + ' is a core skill that every member keeps');
+    if (!catalogNames().includes(name)) throw new Error('No skill ' + name + ' in the kit. See ctx skills for the list.');
+    if (subcommand === 'add') {
+      choices.removed = choices.removed.filter(item => item !== name);
+      if (!set.role.includes(name) && !choices.added.includes(name)) choices.added.push(name);
+    } else {
+      choices.added = choices.added.filter(item => item !== name);
+      if (memberRoles(context.member).matched.some(role => role.skills.includes(name)) && !choices.removed.includes(name)) choices.removed.push(name);
+    }
+  }
+  await upgradeZone(context, { skills: choices, message: (subcommand === 'add' ? 'Add skills: ' : 'Remove skills: ') + names.join(', ') });
+}
+
+async function repoCommand(context, subcommand, paths) {
+  const current = linkedRepos(devicePaths(context.root, context.manifest, context.member.handle, options.state));
+  if (!subcommand || subcommand === 'list') {
+    if (options.json) return print({ repos: current });
+    console.log(current.length ? current.join('\n') : 'No code repositories linked on this computer. Add one with ctx repo add PATH.');
+    return;
+  }
+  if (!['add', 'remove'].includes(subcommand) || paths.length !== 1) throw new Error('Use ctx repo add PATH or ctx repo remove PATH');
+  const target = fs.realpathSync(path.resolve(expandHome(paths[0])));
+  let next;
+  if (subcommand === 'add') {
+    if (!fs.statSync(target).isDirectory()) throw new Error('Not a folder: ' + target);
+    if (inside(context.root, target) || inside(target, context.root)) throw new Error('Link a code repository outside the team library');
+    next = [...new Set([...current, target])];
+  } else {
+    if (!current.includes(target)) throw new Error('Not linked: ' + target);
+    next = current.filter(item => item !== target);
+  }
+  saveRepos(context, options.state, next);
+  const refreshed = refreshWorkspace(context, options.state);
+  console.log((subcommand === 'add' ? 'Linked ' : 'Unlinked ') + target + (refreshed ? '. The workspace shows linked code read-only; reopen it in VS Code.' :
+    '. Run ctx join on this computer to create the workspace.'));
 }
 
 function printStatus(report) {
@@ -1000,6 +1190,8 @@ function printStatus(report) {
     lines.push('Member:    ' + member.handle + ', zone ' + (member.zone_version ?? 'unknown') + (member.joined_on_device ? ', joined on this computer' : ', not joined on this computer'));
     lines.push('Changes:   ' + (member.pending_changes === null ? member.git : member.pending_changes + ' unsaved'));
     lines.push('Teammates: ' + (member.peers.join(', ') || 'none'));
+    if (report.skills) lines.push('Skills:    ' + (report.skills.roles.join(', ') || 'core only') + '; ' + report.skills.role.length + ' role, ' +
+      report.skills.added.length + ' added, ' + report.skills.personal.length + ' personal (ctx skills)');
   }
   if (report.view === 'team') {
     const behind = report.members.filter(item => !item.current);
@@ -1083,7 +1275,7 @@ async function main() {
   if (command === 'demo') {
     return print(require('../lib/demo').demo({ parent: options.parent, state: options.state }));
   }
-  if (!['workspace-path', 'doctor', 'upgrade', 'check', 'new-id', 'search', 'alignment', 'finding', 'review', 'archive'].includes(command)) {
+  if (!['workspace-path', 'doctor', 'upgrade', 'check', 'new-id', 'search', 'alignment', 'finding', 'review', 'archive', 'skills', 'repo'].includes(command)) {
     throw new Error('Unknown command. Use ctx --help.');
   }
   const context = contextFromOptions();
@@ -1100,6 +1292,10 @@ async function main() {
     process.exitCode = result.ok ? 0 : 1;
   } else if (command === 'upgrade') {
     await upgradeZone(context);
+  } else if (command === 'skills') {
+    await skillsCommand(context, subcommand, args.slice(2));
+  } else if (command === 'repo') {
+    await repoCommand(context, subcommand, args.slice(2));
   } else if (command === 'new-id') {
     console.log(newId(context.zone, subcommand, options.date));
   } else if (command === 'search') {

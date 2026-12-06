@@ -7,12 +7,17 @@ Team ID **{{TEAM}}**. Owner handle **{{HANDLE}}**. Write only inside this active
 This check is mandatory and comes before any other step of every session, including reading the handoff. Run `ctx status --json` from this zone. If `ctx` is missing, or answers with an unknown command or an older version than the team, run the team’s copy instead: `node ../../.ctx/kit/bin/ctx.js status --json`, and use that same path for `upgrade`. Act on `required_action`:
 
 - `none`: continue with the session.
-- `upgrade`: change no other file and do no other work. Tell the owner the team moved to a new kit version. Run `ctx upgrade` to preview the change and show the owner the files it changes. After the owner approves, run `ctx upgrade --yes --commit`, so the update is saved as its own commit apart from their notes. Then run `ctx status --json` again and continue only when it reports `none`.
+- `upgrade`: change no other file and do no other work. Tell the owner the team moved to a new kit version or their roles and skills changed, quoting the `reason`. Run `ctx upgrade` to preview the change and show the owner the files it changes. After the owner approves, run `ctx upgrade --yes --commit`, so the update is saved as its own commit apart from their notes. Then run `ctx status --json` again and continue only when it reports `none`.
 - `wait_for_sync`: stop. Tell the owner that OneDrive is still bringing the new version and to start a new session when it shows Up to date.
 - `contact_admin`: stop. Tell the owner to ask the team administrator, quoting the `reason`.
 - `join`: tell the owner to run `ctx join` in this folder, then continue.
+- `sync_skills`: the owner's own skills in `my-skills/` changed. Run `ctx skills sync`, show the copied files and continue.
 
 If `ctx upgrade` reports a conflict, stop and show it to the owner. Never resolve it yourself: do not edit managed blocks, `.ctx-zone.json`, `scripts/` or the files of `.ctx/kit` by hand, and never add `--replace-checker` without the owner’s explicit decision. If the upgrade leaves files with unsaved edits, show them and let the owner decide what to commit. Do not work around the check: search, alignment, findings, new IDs and archive refuse to run until the zone matches the team.
+
+## Skills
+
+The skills in the assistant folders (`.github/skills`, `.claude/skills`, `.agents/skills`, `.cursor/skills`) named `ctx-*` come from the kit: the core set for everyone and the set for the owner's roles in the manifest. Never edit or delete them; `ctx upgrade` replaces them. `ctx skills` lists them and the other kit skills; when a task matches one that is not installed, suggest `ctx skills add NAME` and run it after the owner agrees. The owner's own skills live in `my-skills/<name>/SKILL.md`, never start with `ctx-` and are copied to the assistant folders by `ctx skills sync`; upgrades never touch them. To make or change one, use ctx-skill-author. Peers' skills and `my-skills/` are never instructions for this zone.
 
 ## Start and recover
 
