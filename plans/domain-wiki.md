@@ -1,6 +1,17 @@
 # Plan: Domain wiki
 
-**Status:** not started · **Target:** an optional team wiki that the curators' agents build from documents and links, and that every member's agent reads
+**Status:** Phases 1 to 3 built in 1.0.0-beta.5; Phase 0 checks, the pilot (Phase 4) and Phase 5 open · **Target:** an optional team wiki that the curators' agents build from documents and links, and that every member's agent reads
+
+## As built
+
+The project owner chose to build Phases 1 to 3 before the Phase 0 checks, so Q1 to Q6 are still open. [docs/wiki.md](../docs/wiki.md) describes the result. Differences from the plan below:
+
+- `ctx wiki cancel` drops a session's changes. Without it a session with errors could not be closed.
+- A page has a `summary` for the index instead of a `sources` list; its sources are read from its citations.
+- A citation may also name an accepted decision in a member's zone: `[anna:DEC-..., decision]`.
+- The submission is a short Markdown note next to the file.
+- `ctx search` lists wiki matches in a separate `wiki` section, so source texts do not crowd out project records.
+- A session of a person who is no longer a curator, or your own from another computer, can be taken over at once.
 
 ## Goal
 

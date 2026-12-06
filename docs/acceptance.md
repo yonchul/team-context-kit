@@ -20,6 +20,10 @@ Record one row per execution. Include date and timezone, environment including O
 | 14 | Managed upgrade | Author content preserved, version fields correct, repeated run clean | Pending |
 | 15 | PM/BA workday | Participant captures, discusses and commits independently through VS Code | Pending |
 | 16 | Restore synthetic zone | Recovered bytes, access, fsck, checker, HEAD and stash documented separately | Pending |
+| 17 | Wiki permissions | Member adds to `knowledge/inbox/` from Explorer or Finder and the browser, cannot change a page; curator can | Pending |
+| 18 | Wiki sources | PDF, DOCX, XLSX with formulas, PPTX, one Confluence page and one Azure DevOps page read on a managed laptop; tools and gaps recorded | Pending |
+| 19 | Two wiki curators | Turn visible on the second computer, time to sync recorded, no conflict copies after two weeks | Pending |
+| 20 | Wiki answers | 20 domain questions with and without the wiki; 30 statements compared with their sources, at least 95% faithful | Pending |
 
 | Date and timezone | Environment and model | Executor | Scenario | Expected | Actual and result | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |

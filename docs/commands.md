@@ -11,7 +11,7 @@ Commands that make administrative or record changes normally show a preview. App
 | `ctx join` | Find the team in the folders OneDrive syncs when run outside it, then pick or confirm the member, verify the account and folder, initialize or check personal Git, and generate device-local workspace files. `ctx join --request` asks to join the team. |
 | `ctx join --single-root --peer anna` | Open only the owner's zone in the IDE while allowing the specified peer through the local map. |
 | `ctx workspace-path` | Bring the device-local peer map up to date with the manifest and print its path. |
-| `ctx search export --peer anna` | Search approved records by term or stable ID and report coverage. |
+| `ctx search export --peer anna` | Search approved records by term or stable ID and report coverage. Without `--peer`, matches in the domain wiki are listed apart under `wiki`. |
 | `ctx alignment --active active.json` | Compare saved peer revisions for the active topic. Use `--limit` to review fewer records and `--ack` to confirm reviewed coverage. |
 | `ctx finding --input finding.json` | Preview one finding with two verified excerpts and create or update the pair's record. |
 | `ctx new-id SRC` | Print a unique identifier for the supplied record kind in the current zone. |
@@ -24,6 +24,8 @@ Commands that make administrative or record changes normally show a preview. App
 | `ctx skills add NAME` and `ctx skills remove NAME` | Install a kit skill your roles do not include, or remove a role or added skill. Previews, asks, and with `--commit` saves the change as its own commit. Core skills stay. |
 | `ctx skills sync` | Copy your own skills from `my-skills/` to the assistant folders and remove copies of deleted ones. Kit upgrades never touch them. |
 | `ctx repo add PATH` | Link a local code repository on this computer. The workspace shows it read-only for code checks. `ctx repo` lists links; `ctx repo remove PATH` drops one. |
+| `ctx wiki init` | Create the optional domain wiki in the team folder. `ctx team --add-curator anna` and `--remove-curator` change who may edit it. |
+| `ctx wiki`, `check`, `start`, `finish`, `cancel` | See who is working on the wiki, check its sources, and run a curator's session. [Domain wiki](wiki.md#commands) |
 | `ctx offboard --handle anna --successor ben` | Preview open questions and an archive move. Confirm handoff and revoked access before applying. |
 | `ctx migrate-json` | Convert older YAML zones using the previous build's bundled parser. [Migration steps](records.md#convert-a-zone-from-the-yaml-build) |
 

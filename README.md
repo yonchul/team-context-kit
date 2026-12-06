@@ -2,7 +2,7 @@
 
 Shared project memory for teams that work with AI assistants. Each person keeps versioned Markdown notes in their own folder, and the assistant shows where teammates' notes overlap or disagree.
 
-> **Status: beta (`1.0.0-beta.4`).** The local workflow is covered by automated tests. The SharePoint, OneDrive and GitHub Copilot setup is in pilot. See [Limitations](#limitations).
+> **Status: beta (`1.0.0-beta.5`).** The local workflow is covered by automated tests. The SharePoint, OneDrive and GitHub Copilot setup is in pilot. See [Limitations](#limitations).
 
 ## Contents
 
@@ -41,6 +41,7 @@ For example, a product manager notes “CSV is the only export format for R1”,
 - **Conflict detection.** Comparison across teammates' notes with verified quotes, authors and revisions, and resumable coverage so nothing is skipped.
 - **Evidence first.** Sources, requirements, decisions and findings carry stable IDs and exact locators. Decisions record who approved them and where.
 - **Agent skills by role.** Eight core skills for everyone cover capture, search, comparison, decisions, impact analysis, updates, session review and writing your own skills. Ten roles (Business Analyst, Product Owner, Product Manager, Designer, Team Lead, Tech Lead, Architect, Engineer, QA, QA Automation) bring 38 more, from refining stories and finding edge cases to ADRs and test coverage. Members add kit skills or keep their own in `my-skills/` without the administrator.
+- **Domain wiki (optional).** Curators' assistants turn documents and links into a shared wiki with a source for every statement, and every assistant on the team answers from it. [Domain wiki](docs/wiki.md)
 - **Guided setup.** Interactive `init`, `onboard` and `join` with explanations, arrow-key choices and no configuration files. Every question also has a flag for automation.
 - **Lifecycle and archive.** Finished records move to `archive/` and keep their IDs and links. Agents read current records first.
 - **No dependencies.** Node.js built-ins and Git only. Every zone has a standalone checker.
@@ -54,6 +55,7 @@ acme-billing/            a SharePoint library synced by OneDrive, or a local fol
   members/
     anna/                Anna writes here, everyone reads. Its own Git repository, no remote.
     ben/                 Ben writes here, everyone reads.
+  knowledge/             optional domain wiki: curators write, everyone reads
 ```
 
 `ctx join` creates a VS Code workspace for each member: their own folder is editable and their teammates' folders are read-only. Copilot does the reading and reasoning through the kit's skills. The `ctx` command does the deterministic work: record IDs, search, comparison coverage, validation and Git review. Who may read and write is set by your storage permissions, such as SharePoint. The kit never pushes or uploads anything.
@@ -130,6 +132,7 @@ Members work in chat. They ask Copilot to resume their handoff, capture a meetin
 | [Set up a team](docs/setup.md) | Create a team, add teammates, join, ask to join, change settings, automation flags. |
 | [Daily work](docs/daily-work.md) | Sessions, capture, comparison, decisions, skills, archive, file layout. |
 | [Skills by role](docs/skills.md) | Roles and their skills, adding kit skills, your own skills, linking code. |
+| [Domain wiki](docs/wiki.md) | Shared reference knowledge from documents and links: setup, curators, submitting, links. |
 | [Records and evidence](docs/records.md) | Record format, lifecycle, findings, migration and import. |
 | [Command reference](docs/commands.md) | Every `ctx` command. Run `ctx --help` for all flags. |
 | [Connect OneDrive](docs/onedrive.md) | Sync the team library on a corporate Mac, Windows or a virtual desktop. |
@@ -153,6 +156,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 - SharePoint with OneDrive is the only shared storage. A local folder is for trials and training. Google Drive and a Git repository per member are planned: see the [implementation plans](plans/README.md).
 - Write protection between people depends on your SharePoint permissions and must be verified with two accounts. [Pilot guide](docs/pilot.md)
+- The domain wiki is new and not yet verified in a pilot with Copilot, Confluence and several curators over OneDrive. [Domain wiki](docs/wiki.md)
 - Assistant behavior depends on the client and model. The workflow is verified with GitHub Copilot in VS Code.
 - The command-line interface is in English.
 

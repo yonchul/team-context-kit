@@ -34,6 +34,8 @@ const {
 const { select, multiSelect, frame } = require('../lib/select');
 const { findTeams } = require('../lib/discover');
 const { memberStatus, teamStatus } = require('../lib/status');
+const { wikiDir, wikiSettings, installWiki, accessSteps, inboxItems, checkWiki } = require('../lib/wiki');
+const { readTurn, startSession, planFinish, applyFinish, cancelSession } = require('../lib/wiki-session');
 
 const usage = `team-context-kit ${version}
 
@@ -53,6 +55,9 @@ Set up a team (each command asks its questions; every question also has a flag)
   ctx team [--root DIR] [--feature KEY... --release KEY... --work-item-format FORMAT... --ai-client NAME...]
            [--scope SCOPE --responsible HANDLE --delegation TEXT --canonical-source TEXT] [--yes]
   ctx team --handle HANDLE --role ROLE... [--yes]   change a member's roles and with them their skills
+  ctx team --add-curator HANDLE... --remove-curator HANDLE... [--yes]   who may change the domain wiki
+  ctx wiki init [--curator HANDLE... --language NAME --rules TEXT] [--root DIR] [--yes]
+                                                    create the optional domain wiki (ctx init --wiki does it at once)
   ctx join [--root DIR --handle HANDLE --email EMAIL --account EMAIL --tenant TENANT --roster FILE]
            [--state DIR --single-root --peer HANDLE] [--initial-commit] [--open] [--json] [--yes]
   ctx join --request --display-name NAME --email EMAIL --role ROLE... [--handle HANDLE] [--root DIR] [--yes]
@@ -83,6 +88,11 @@ From your zone
   ctx skills add|remove NAME... [--commit] [--yes]
   ctx skills sync                        copy your own skills from my-skills/ to the assistant folders
   ctx repo [add|remove PATH]             link a code repository on this computer, read-only in the workspace
+  ctx wiki [status]                      who is working on the domain wiki and what waits in its inbox
+  ctx wiki check [--json]                sources, quotations and links of the wiki
+  ctx wiki start [--take-over]           curators: begin a session
+  ctx wiki finish [--message TEXT --review-id ID] [--yes]   curators: check, show the changes and publish them
+  ctx wiki cancel [--review-id ID] [--yes]                  curators: drop the changes of this session
   ctx review
   ctx review apply --review-id ID --action commit|stash --message TEXT --path FILE... --yes
 
@@ -95,14 +105,15 @@ const strings = [
   'name', 'parent', 'config', 'roster', 'folder-slug', 'member', 'root', 'handle', 'state', 'account',
   'tenant', 'sync-status', 'reference', 'successor', 'date', 'limit', 'active', 'ack', 'input',
   'review-id', 'action', 'message', 'legacy-parser', 'older-than', 'review-after',
-  'display-name', 'email', 'provider', 'library-url', 'scope', 'responsible', 'delegation', 'canonical-source',
+  'display-name', 'email', 'provider', 'library-url', 'scope', 'responsible', 'delegation', 'canonical-source', 'language', 'rules',
 ];
 const booleans = [
   'yes', 'library-root', 'single-root', 'initial-commit', 'team', 'require-cloud',
   'confirm-handoff', 'confirm-revocation', 'help', 'version', 'restore', 'replace-checker', 'json', 'request', 'open',
-  'join', 'offline', 'commit',
+  'join', 'offline', 'commit', 'wiki', 'take-over',
 ];
-const multiple = ['peer', 'term', 'path', 'id', 'role', 'feature', 'release', 'work-item', 'work-item-format', 'ai-client', 'approve', 'decline'];
+const multiple = ['peer', 'term', 'path', 'id', 'role', 'feature', 'release', 'work-item', 'work-item-format', 'ai-client', 'approve', 'decline',
+  'curator', 'add-curator', 'remove-curator'];
 // Members run the kit version the administrator published in <team>/.ctx/kit, not whatever is installed.
 const delegated = delegateToTeamKit();
 const { values: options, positionals: args } = delegated ? { values: {}, positionals: [] } : parseCli();
@@ -271,6 +282,12 @@ const notes = {
     'Decision owners say who approves what. Assistants go into TEAM.md.']],
   scope: ['Decision topic', ['A short key for an area of decisions.', 'Example: export-r1']],
   delegation: ['What they approve', ['Example: the R1 export format and its audience']],
+  wiki: ['Domain wiki', ['Optional. A shared folder of reference knowledge: the domain, the customer, standards and terms.',
+    'Curators give their assistant documents and links, and it writes the pages. Every assistant on the team reads them.',
+    'You can add it later with ctx wiki init.']],
+  wikiLanguage: ['Wiki language', ['The language of the pages. Documents may be in any language.', 'Press Enter for English.']],
+  curators: ['Wiki curators', ['Who may change the wiki. Start with yourself and add others over time, for example a Business Analyst.',
+    'Everyone else reads it and submits documents.']],
   source: ['Where it is recorded', ['Where the approved decision lives.', 'Example: work item AB#101, or the requirements document']],
 };
 
@@ -509,7 +526,24 @@ async function newTeam(parent) {
   const config = await teamSettings(parent);
   if (options['display-name'] === undefined) hint('self');
   if (options['display-name'] === undefined && !await confirm('Are you a member of this team too?', true)) return { config };
-  return { config, roster: [await askMember({ members: [] }, { emailDefault: gitEmail() })] };
+  const self = await askMember({ members: [] }, { emailDefault: gitEmail() });
+  if (!options.wiki) hint('wiki');
+  if (options.wiki || await confirm('Create a domain wiki too?')) config.knowledge = await askWiki([self.handle]);
+  return { config, roster: [self] };
+}
+
+async function askWiki(curators) {
+  const language = await askValid('Wiki language:', {
+    given: options.language, fallback: 'English', flag: '--language', parse: text => plainText(text, 'Language'), help: 'wikiLanguage',
+  });
+  return { curators, language, rules: options.rules === undefined ? '' : plainText(options.rules, 'Rules') };
+}
+
+function printWikiAccess(root, manifest) {
+  const accounts = Object.fromEntries(manifest.members.map(member => [member.handle, registeredAccount(root, member)]));
+  const steps = accessSteps(manifest, accounts);
+  if (steps.length) console.log('In SharePoint:');
+  for (const step of steps) console.log('  - ' + step);
 }
 
 function describeStorage(manifest) {
@@ -564,6 +598,7 @@ async function init() {
     }
   }
   const { manifest } = plan;
+  if (options.wiki && !wikiSettings(manifest)) throw new Error('The wiki needs a curator. Add yourself as a member, or run ctx wiki init later.');
   const created = plan.bytes === undefined;
   if (options.json) {
     print({
@@ -580,6 +615,7 @@ async function init() {
       (account ? ', ' + account : '') + ')').join(', ') || 'none yet. Add them with ctx onboard'));
     console.log('Glossary:  ' + describeGlossary(manifest));
     console.log('AI:        ' + (manifest.allowed_ai_clients.join(', ') || 'pending IT approval'));
+    describeWiki(manifest);
   }
   hint('create');
   if (!await approved(created ? 'Create the team folder?' : 'Add the missing files?', true)) return;
@@ -593,6 +629,7 @@ async function init() {
   if (manifest.storage.provider === 'sharepoint') {
     console.log(step++ + '. Set the SharePoint permissions:');
     for (const line of accessChecklist()) console.log('   - ' + line);
+    if (wikiSettings(manifest)) for (const line of accessSteps(manifest, Object.fromEntries(plan.groups.map(group => [group.member.handle, group.account])))) console.log('   - ' + line);
   }
   console.log(step++ + '. Add teammates: cd "' + plan.root + '" && ctx onboard');
   for (const { member, zone } of plan.groups.filter(group => group.account && !(connect && group === own))) {
@@ -866,6 +903,11 @@ async function askAuthority(manifest) {
   return { scope, responsible, delegation, canonical_source };
 }
 
+function describeWiki(manifest) {
+  const wiki = wikiSettings(manifest);
+  if (wiki) console.log('Wiki:      ' + wiki.language + '; curators ' + wiki.curators.join(', '));
+}
+
 function describeTeam(manifest) {
   console.log('Team:      ' + manifest.context_name);
   console.log('Storage:   ' + describeStorage(manifest));
@@ -873,6 +915,7 @@ function describeTeam(manifest) {
   console.log('Glossary:  ' + describeGlossary(manifest));
   console.log('AI:        ' + (manifest.allowed_ai_clients.join(', ') || 'pending IT approval'));
   console.log('Decisions: ' + (manifest.decision_authorities.map(item => item.scope + ' by ' + item.responsible).join(', ') || 'none yet'));
+  describeWiki(manifest);
 }
 
 async function team() {
@@ -881,6 +924,7 @@ async function team() {
   const changes = {
     feature: [...options.feature ?? []], release: [...options.release ?? []], work_items: [...options['work-item'] ?? []],
     work_item_formats: [...options['work-item-format'] ?? []], ai_clients: [...options['ai-client'] ?? []], authorities: [],
+    add_curators: [...options['add-curator'] ?? []], remove_curators: [...options['remove-curator'] ?? []],
   };
   if (options.handle !== undefined || options.role !== undefined) {
     if (options.handle === undefined || options.role === undefined) throw new Error('Change roles with --handle HANDLE and --role ROLE...');
@@ -897,7 +941,7 @@ async function team() {
   if (!Object.values(changes).some(list => list.length)) {
     describeTeam(manifest);
     if (!interactive) {
-      console.log('Change settings with --feature, --release, --work-item-format, --ai-client, or --scope with --responsible, --delegation and --canonical-source.');
+      console.log('Change settings with --feature, --release, --work-item-format, --ai-client, --add-curator, --remove-curator, or --scope with --responsible, --delegation and --canonical-source.');
       return;
     }
     for (;;) {
@@ -907,6 +951,7 @@ async function team() {
         { label: 'Set who decides a topic', value: 'authority' },
         { label: 'Add approved AI assistants', value: 'ai' },
         { label: 'Change a member\'s roles and skills', value: 'roles' },
+        ...(wikiSettings(manifest) ? [{ label: 'Choose the wiki curators', value: 'curators' }] : []),
         { label: 'Done', value: 'done' },
       ], 'settings');
       if (choice === 'done') break;
@@ -926,6 +971,12 @@ async function team() {
       }
       if (choice === 'tracker') changes.work_item_formats.push(...await askWorkItemFormats());
       if (choice === 'authority') changes.authorities.push(await askAuthority(manifest));
+      if (choice === 'curators') {
+        const current = wikiSettings(manifest).curators;
+        const picked = await askCurators(manifest, current);
+        changes.add_curators = picked.filter(handle => !current.includes(handle));
+        changes.remove_curators = current.filter(handle => !picked.includes(handle));
+      }
       if (choice === 'ai') changes.ai_clients.push(...await askAssistants(manifest.allowed_ai_clients));
     }
   }
@@ -940,6 +991,11 @@ async function team() {
   if (await approved('Save these team settings?', true)) {
     applyTeamSettings(root, plan);
     console.log('Saved. Members see the change after sync.');
+    if (changes.add_curators.length || changes.remove_curators.length) {
+      console.log('A new curator\'s assistant gets the wiki skills at the start of the next session (ctx status, then ctx upgrade).');
+      if (changes.remove_curators.length && plan.next.storage.provider === 'sharepoint') console.log('Remove the Contribute grant on ' + wikiDir + '/ from: ' + changes.remove_curators.join(', ') + '.');
+      printWikiAccess(root, plan.next);
+    }
   }
 }
 
@@ -1093,13 +1149,13 @@ function commitPaths(zone, paths, message) {
 
 function printSkills(context) {
   const identity = zoneIdentity(context.zone);
-  const set = skillSet(context.member, identity?.skills);
+  const set = skillSet(context.member, identity?.skills, context.manifest);
   const personal = planPersonalSync(context.zone, identity);
   const installed = new Set(set.all);
   const available = catalogNames().filter(name => !installed.has(name));
   const report = {
     roles: context.member.roles, matched_roles: set.roles, custom_roles: set.custom,
-    core: set.core, role: set.role, added: set.added, removed: set.removed,
+    core: set.core, wiki: set.wiki, role: set.role, added: set.added, removed: set.removed,
     personal: personalSkills(context.zone).map(skill => ({ name: skill.name, ...(skill.problem ? { problem: skill.problem } : {}) })),
     personal_out_of_sync: personal.changed,
     available: available.map(name => ({ name, description: skillDescription(name) })),
@@ -1108,6 +1164,7 @@ function printSkills(context) {
   const line = (label, list) => console.log(label.padEnd(11) + (list.length ? list.join(', ') : 'none'));
   console.log('Roles:     ' + context.member.roles.join(', ') + (set.custom.length ? ' (' + set.custom.join(', ') + ': core skills only)' : ''));
   line('Core:', set.core);
+  if (set.wiki.length) line('Wiki:', set.wiki);
   line('For roles:', set.role);
   line('Added:', set.added);
   line('Removed:', set.removed);
@@ -1149,10 +1206,11 @@ async function skillsCommand(context, subcommand, names) {
   assertZoneCurrent(context);
   if (context.manifest.template_version !== version) throw new Error('Run ctx upgrade first.');
   const identity = zoneIdentity(context.zone);
-  const set = skillSet(context.member, identity.skills);
+  const set = skillSet(context.member, identity.skills, context.manifest);
   const choices = cleanChoices(identity.skills);
   for (const name of names) {
     if (set.core.includes(name)) throw new Error(name + ' is a core skill that every member keeps');
+    if (set.wiki.includes(name)) throw new Error(name + ' comes with the team wiki');
     if (!catalogNames().includes(name)) throw new Error('No skill ' + name + ' in the kit. See ctx skills for the list.');
     if (subcommand === 'add') {
       choices.removed = choices.removed.filter(item => item !== name);
@@ -1187,6 +1245,109 @@ async function repoCommand(context, subcommand, paths) {
   const refreshed = refreshWorkspace(context, options.state);
   console.log((subcommand === 'add' ? 'Linked ' : 'Unlinked ') + target + (refreshed ? '. The workspace shows linked code read-only; reopen it in VS Code.' :
     '. Run ctx join on this computer to create the workspace.'));
+}
+
+async function askCurators(manifest, checked) {
+  const members = activeMembers(manifest);
+  for (;;) {
+    const picked = await pickMany('Who may change the wiki?', members.map(item => ({ label: item.display_name + ' (' + item.handle + ')', value: item.handle })), { checked, help: 'curators' });
+    if (picked.length) return picked;
+    console.error('  Choose at least one curator.');
+  }
+}
+
+// The administrator turns the wiki on: the manifest key, the folder and the SharePoint steps.
+async function wikiInit() {
+  const root = teamRoot(path.resolve(options.root ?? process.cwd()));
+  const manifest = manifestAt(root);
+  if (manifest.template_version !== version) throw new Error('The team uses kit ' + manifest.template_version + ' and this computer has ' + version + '. Run ctx upgrade --team first.');
+  if (wikiSettings(manifest)) {
+    installWiki(root);
+    console.log('The team already has a wiki in ' + path.join(root, wikiDir) + '. Missing starter files were added. Change the curators with ctx team.');
+    return;
+  }
+  if (!activeMembers(manifest).length) throw new Error('Add members with ctx onboard first: the wiki needs a curator');
+  const own = path.relative(root, fs.realpathSync(process.cwd())).split(path.sep);
+  const guess = own[0] === 'members' ? [own[1]] : activeMembers(manifest).length === 1 ? [activeMembers(manifest)[0].handle] : [];
+  if (!options.curator && !interactive && !guess.length) throw new Error('Provide --curator HANDLE');
+  const curators = options.curator ?? (interactive ? await askCurators(manifest, guess) : guess);
+  const plan = planTeamSettings(manifest, { knowledge: await askWiki(curators) });
+  console.log('\nChanges:');
+  for (const line of plan.summary) console.log('  - ' + line);
+  if (!await approved('Create the wiki?', true)) return;
+  assertManifestUnchanged(root, manifest);
+  installWiki(root);
+  applyTeamSettings(root, plan);
+  console.log('Created ' + path.join(root, wikiDir) + '. Every assistant gets the wiki skills at the start of its next session (ctx status, then ctx upgrade).');
+  printWikiAccess(root, plan.next);
+}
+
+function printWikiCheck(result) {
+  for (const item of result.errors) console.log('ERROR ' + item.file + ': ' + item.reason);
+  for (const item of result.warnings) console.log('WARNING ' + item.file + ': ' + item.reason);
+  console.log(result.pages.length + ' pages, ' + result.sources.size + ' sources, ' + result.errors.length + ' errors, ' + result.warnings.length + ' warnings');
+}
+
+async function wikiCommand(subcommand = 'status') {
+  if (subcommand === 'init') return wikiInit();
+  if (!['status', 'check', 'start', 'finish', 'cancel'].includes(subcommand)) throw new Error('Use ctx wiki init, status, check, start, finish or cancel');
+  const root = teamRoot(path.resolve(options.root ?? process.cwd()));
+  const manifest = manifestAt(root);
+  const settings = wikiSettings(manifest);
+  if (!settings) throw new Error('This team has no wiki. The administrator creates it with ctx wiki init.');
+  const inbox = () => inboxItems(root);
+  if (subcommand === 'status') {
+    const turn = readTurn(root);
+    if (options.json) return print({ ...settings, folder: path.join(root, wikiDir), turn: turn ?? null, inbox: inbox() });
+    console.log('Wiki:      ' + path.join(root, wikiDir) + ', in ' + settings.language);
+    console.log('Curators:  ' + settings.curators.join(', '));
+    console.log('Session:   ' + (turn ? turn.handle + ' is working since ' + (turn.started_at ?? 'an unknown time') : 'free'));
+    console.log('Inbox:     ' + (inbox().join(', ') || 'empty'));
+    return;
+  }
+  if (subcommand === 'check') {
+    const result = checkWiki(root, manifest);
+    if (options.json) print({ pages: result.pages.length, sources: result.sources.size, errors: result.errors, warnings: result.warnings });
+    else printWikiCheck(result);
+    process.exitCode = result.errors.length ? 1 : 0;
+    return;
+  }
+  const context = contextFromOptions();
+  assertZoneCurrent(context);
+  if (subcommand === 'start') {
+    const started = startSession(context, { state: options.state, takeOver: options['take-over'] });
+    refreshWorkspace(context, options.state);
+    console.log(started.resumed ? 'Your wiki session is still open.' : 'Wiki session started' + (started.replaced ? '. It replaces the open session of ' + started.replaced + '; their unfinished edits are now part of the wiki, so check them' : '') + '.');
+    if (manifest.storage.provider === 'sharepoint' && !started.resumed) console.log('Wait until OneDrive shows Up to date, then run ctx wiki status: it must still name you.');
+    console.log('Language:  ' + settings.language + (settings.rules ? '\nRules:     ' + settings.rules : ''));
+    console.log('Inbox:     ' + (inbox().join(', ') || 'empty'));
+    console.log('When the pages are ready: ctx wiki finish');
+    return;
+  }
+  const plan = planFinish(context, { state: options.state });
+  if (options['review-id'] !== undefined && options['review-id'] !== plan.tree) throw new Error('The wiki changed after the review. Review it again without --yes.');
+  if (plan.diff) console.log(plan.diff);
+  for (const item of plan.files) console.log(item.action.padEnd(8) + ' ' + item.path);
+  if (subcommand === 'cancel') {
+    console.log(plan.files.length ? 'These changes will be dropped. Files moved to originals/ stay there.' : 'This session changed nothing.');
+    console.log('Review ID: ' + plan.tree);
+    if (!await approved('Drop the changes and close the session?')) return;
+    cancelSession(context, plan, options.state);
+    console.log('Closed the session without changes.');
+    return;
+  }
+  printWikiCheck(plan.check);
+  if (plan.check.errors.length) {
+    console.error('Nothing was published. Fix the errors and run ctx wiki finish again.');
+    process.exitCode = 1;
+    return;
+  }
+  console.log('Review ID: ' + plan.tree);
+  const message = !plan.files.length ? '' : plainText(options.message ?? (options.yes ? undefined : await ask('What did this session add?', 'Wiki update')) ?? 'Wiki update', 'Message');
+  if (!await approved(plan.files.length ? 'Publish these changes and close the session?' : 'Nothing changed. Close the session?', true)) return;
+  applyFinish(plan, { message, context, state: options.state });
+  console.log('Session closed.' + (plan.files.length ? ' The index and the log are up to date.' : '') +
+    (manifest.storage.provider === 'sharepoint' ? ' Keep the computer on until OneDrive shows Up to date; then another curator can start.' : ''));
 }
 
 function printStatus(report) {
@@ -1288,6 +1449,7 @@ async function main() {
   if (command === 'team') return team();
   if (command === 'offboard' || command === 'upgrade' && options.team) return administer(command);
   if (command === 'status') return statusCommand();
+  if (command === 'wiki') return wikiCommand(subcommand);
   if (command === 'demo') {
     return print(require('../lib/demo').demo({ parent: options.parent, state: options.state }));
   }
