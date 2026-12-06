@@ -49,7 +49,7 @@ There is one command per role. Each command asks plain questions and shows a fra
    | Releases | The deliveries, such as `r1, r2` or `mvp`. A requirement for r1 is then not taken as a conflict with one for r2. |
    | Task tracker | Azure DevOps (`AB#123`), Jira (`PROJ-123`), GitHub Issues (`#123`) or none. Notes may then link to any task number in that format. |
    | AI assistants | Mark with Space and confirm with Enter. The list goes into `TEAM.md` for everyone's information. |
-   | Are you a member of this team too? | Yes if you also keep notes. Then enter your name, work email, role and the short name of your folder. |
+   | Are you a member of this team too? | Yes if you also keep notes. Then enter your name, work email, roles and the short name of your folder. Roles come from a list, and each brings its skills; **Other** takes any text and gets the core skills only. [Skills by role](skills.md) |
    | Connect yourself on this computer now? | Asked after the folder is created, only if you added yourself. Press Enter to run `ctx join` for your folder right away. |
 
    Press Enter to skip features and releases; you can add them later with `ctx team`.
@@ -80,7 +80,7 @@ Running init again for the same team only adds missing files and keeps existing 
    ctx onboard
    ```
 
-2. Press Enter at **Add a teammate?** and answer the questions: full name, work email, role, and the short name of their folder. Press Enter to accept the suggested short name.
+2. Press Enter at **Add a teammate?** and answer the questions: full name, work email, roles (mark them in the list with Space; each brings its skills), and the short name of their folder. Press Enter to accept the suggested short name.
 3. Check the summary and press Enter. The kit creates `members/<short-name>/`.
 4. **SharePoint only:** open `members/<short-name>` in SharePoint, choose **Manage access**, stop inheriting permissions, keep the project group Read and give the new person **Contribute**. The kit prints this step with the exact account. Do not skip it: the kit cannot set SharePoint permissions, and without Contribute the person can read but cannot save anything, even in their own folder.
 5. Send the person the message the kit prints. It tells them which folder to open and to run `ctx join`.
@@ -129,6 +129,7 @@ For SharePoint, the administrator gives the project group Contribute on `request
 - **Link notes to a task tracker.** Another task number format.
 - **Set who decides a topic.** For example, `export-r1`: the member who approves it, what they may approve, and where the decision is recorded. Decision owners must already be members.
 - **Add approved AI assistants.**
+- **Change a member's roles and skills.** Pick the member and mark their roles. The kit shows which skills are added and removed. The member's assistant applies them at the start of the next session, the same way as a kit upgrade. For scripts: `ctx team --handle anna --role "Business Analyst" --role QA --yes`. [Skills by role](skills.md)
 
 Each change is shown before it is saved. Members see it after sync.
 

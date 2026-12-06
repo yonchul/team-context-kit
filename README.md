@@ -2,7 +2,7 @@
 
 Shared project memory for teams that work with AI assistants. Each person keeps versioned Markdown notes in their own folder, and the assistant shows where teammates' notes overlap or disagree.
 
-> **Status: beta (`1.0.0-beta.2`).** The local workflow is covered by automated tests. The SharePoint, OneDrive and GitHub Copilot setup is in pilot. See [Limitations](#limitations).
+> **Status: beta (`1.0.0-beta.3`).** The local workflow is covered by automated tests. The SharePoint, OneDrive and GitHub Copilot setup is in pilot. See [Limitations](#limitations).
 
 ## Contents
 
@@ -40,7 +40,7 @@ For example, a product manager notes “CSV is the only export format for R1”,
 - **Personal zones.** One folder and one local Git repository per person. Teammates can read it, only the owner writes to it.
 - **Conflict detection.** Comparison across teammates' notes with verified quotes, authors and revisions, and resumable coverage so nothing is skipped.
 - **Evidence first.** Sources, requirements, decisions and findings carry stable IDs and exact locators. Decisions record who approved them and where.
-- **Agent skills.** Seven portable skills for GitHub Copilot cover capture, search, comparison, decisions, impact analysis, updates and session review.
+- **Agent skills by role.** Eight core skills for everyone cover capture, search, comparison, decisions, impact analysis, updates, session review and writing your own skills. Ten roles (Business Analyst, Product Owner, Product Manager, Designer, Team Lead, Tech Lead, Architect, Engineer, QA, QA Automation) bring 35 more, from refining stories and finding edge cases to ADRs and test coverage. Members add kit skills or keep their own in `my-skills/` without the administrator.
 - **Guided setup.** Interactive `init`, `onboard` and `join` with explanations, arrow-key choices and no configuration files. Every question also has a flag for automation.
 - **Lifecycle and archive.** Finished records move to `archive/` and keep their IDs and links. Agents read current records first.
 - **No dependencies.** Node.js built-ins and Git only. Every zone has a standalone checker.
@@ -129,6 +129,7 @@ Members work in chat. They ask Copilot to resume their handoff, capture a meetin
 | --- | --- |
 | [Set up a team](docs/setup.md) | Create a team, add teammates, join, ask to join, change settings, automation flags. |
 | [Daily work](docs/daily-work.md) | Sessions, capture, comparison, decisions, skills, archive, file layout. |
+| [Skills by role](docs/skills.md) | Roles and their skills, adding kit skills, your own skills, linking code. |
 | [Records and evidence](docs/records.md) | Record format, lifecycle, findings, migration and import. |
 | [Command reference](docs/commands.md) | Every `ctx` command. Run `ctx --help` for all flags. |
 | [Connect OneDrive](docs/onedrive.md) | Sync the team library on a corporate Mac, Windows or a virtual desktop. |

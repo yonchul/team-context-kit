@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-beta.3
+
+- **Skills by role.** Members pick their roles from a list of ten in `ctx onboard`, `ctx init` and `ctx join --request`: Business Analyst, Product Owner, Product Manager, Designer, Team Lead, Tech Lead, Architect, Engineer, QA and QA Automation. Each role installs its skills next to the core ones, 35 in all, such as `ctx-story-refine`, `ctx-edge-cases` and `ctx-code-verify` for a Business Analyst or `ctx-test-design` and `ctx-coverage-map` for QA. Several roles add up. **Other** takes any text and gets the core skills only. Roles typed in earlier versions match by label or alias, such as "BA" or "QA", and get their skills with the next upgrade. The list is in `assets/roles.json`; [Skills by role](docs/skills.md) describes every skill.
+- **Role changes without member action.** `ctx team` changes a member's roles (or `ctx team --handle HANDLE --role ROLE...`) and shows which skills come and go. `ctx status` in the member's zone reports `upgrade` until the skills match the roles, and `ctx upgrade` adds new skills, deletes those of removed roles, and updates a skill's front matter as well as its body. A kit skill the owner edited is kept and reported as a conflict.
+- **`ctx skills`.** Lists the member's roles, installed skills by origin and the kit skills they can add. `ctx skills add NAME` and `ctx skills remove NAME` change the set without the administrator; the choice is kept in `.ctx-zone.json` and survives upgrades.
+- **Your own skills.** Members keep their own skills in `my-skills/<name>/SKILL.md`. `ctx skills sync` copies them to the four assistant folders and removes copies of deleted ones; kit upgrades never touch them, and names starting with `ctx-` stay reserved for the kit. `ctx status` reports `sync_skills` when the copies are behind. A new core skill, `ctx-skill-author`, helps write and test one. Editor search leaves teammates' `my-skills/` out.
+- **`ctx repo`.** `ctx repo add PATH` links a local code repository on this computer. The workspace opens it read-only as **Code: NAME** and the peer map lists it under `repos`, so skills such as `ctx-code-verify` and `ctx-coverage-map` can read the code. Links stay on the device.
+- Several role skills adapt skills from anthropics/knowledge-work-plugins (Apache-2.0) and github/awesome-copilot (MIT); `assets/catalog/NOTICE.md` lists the sources and licenses.
+- `AGENTS.md` describes the kit's skills, personal skills and the new `sync_skills` action.
+
 ## 1.0.0-beta.2
 
 - **New teammates need no new join.** The workspace marks the whole `members/` folder read-only except the owner's own folder (`files.readonlyInclude` and `files.readonlyExclude`) and hides teammates' settings, skills and archives from editor search with one pattern each, so a folder the administrator adds is protected as soon as it syncs. The peer map follows the team manifest: `ctx search`, `ctx alignment`, findings and `ctx workspace-path` include a new member from the next call and update the map file that agents read. A list chosen with `--peer` stays fixed.

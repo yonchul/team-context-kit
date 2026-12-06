@@ -15,7 +15,7 @@ Use VS Code **Source Control** to stage and commit selected files and **Timeline
 3. Examine both passages. Determine whether there is parallel work, a conflict, a difference in scope, or insufficient evidence. Ask the appropriate person one specific question and save relevant evidence as a finding in your zone.
 4. When the issue is resolved, write a local decision with scope, participants, outcome, and supporting sources. Use `accepted` when the recorded approver is authorized for that scope and the source has a precise locator. Use `reported` when the source records a decision that still needs formal confirmation. Link resolved findings to the decision.
 
-The seven installed skills cover this workflow:
+The core skills, installed for everyone, cover this workflow:
 
 | Skill | Use it to |
 | --- | --- |
@@ -26,6 +26,9 @@ The seven installed skills cover this workflow:
 | `ctx-alignment` | Compare your active topic with peers' authorized records and working revisions. |
 | `ctx-decision` | Document a clarification, its approving authority, and the versioned evidence. |
 | `ctx-session-review` | Resume a handoff, review working changes, and close the session. |
+| `ctx-skill-author` | Write your own skill in `my-skills/` for a task you repeat. |
+
+Your roles add more skills, such as `ctx-story-refine` for a Business Analyst or `ctx-test-design` for QA. Run `ctx skills` to see yours and the ones you can add. [Skills by role](skills.md)
 
 ## Close the session
 
