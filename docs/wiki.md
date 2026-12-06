@@ -41,10 +41,10 @@ Purchased standards can be licensed to one person. Corporate storage does not ch
 
 *Curators.* Tell your assistant "Add this to the wiki" or "Process the wiki inbox". It:
 
-1. starts a session, so that only one curator works at a time;
-2. says when a document belongs in Confluence or your Azure DevOps wiki, and asks you to store it there and keep the link here. You decide;
-3. reads the file with its own tools, or the page behind the link;
-4. tells you the main points and what contradicts existing pages;
+1. reads the file with its own tools, or the page behind the link;
+2. tells you the main points and what contradicts existing pages;
+3. says when a document belongs elsewhere: an official document on its publisher's site, your company's documents in Confluence or your Azure DevOps wiki. The wiki then keeps the link. You decide;
+4. starts a session, so that only one curator writes at a time;
 5. writes the pages, with a source for every statement;
 6. shows you the changes and publishes them after you approve.
 

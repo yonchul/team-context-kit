@@ -1597,6 +1597,7 @@ test('a wiki session checks sources, publishes the index and log, and shows only
   assert.match(preview.stdout, /1 pages, 1 sources, 0 errors, 0 warnings/);
   assert.match(preview.stdout, /added    wiki\/concepts\/occupancy\.md/);
   assert.doesNotMatch(preview.stdout, /inbox|originals\/kpi\.txt\n/);
+  assert.match(preview.stdout, /Changes in wiki\/index\.md:\n[^]*\+ - \[occupancy\]\(concepts\/occupancy\.md\): About occupancy/);
   assert.match(preview.stdout, /Preview only/);
   assert.ok(fs.existsSync(path.join(knowledge, '.turn.json')));
   const id = /Review ID: (\w+)/.exec(preview.stdout)[1];
@@ -1706,6 +1707,20 @@ test('the examples in the wiki rules pass the check, and similar page names are 
   assert.deepEqual(checkWiki(root, manifestAt(root)).errors, []);
   put(knowledge, 'wiki/concepts/occupancy-LAPTOP1.md', page);
   assert.ok(checkWiki(root, manifestAt(root)).errors.some(item => /conflict copy/.test(item.reason)));
+});
+
+test('a link source needs no page, text or coverage, and one web page can hold several documents', () => {
+  const { root, knowledge } = wikiTeam();
+  const { checkWiki, wikiIndex } = require('../lib/wiki');
+  const link = (id, title) => put(knowledge, 'sources/' + id + '/source.md', wikiSource(id, { title, mode: 'link', url: 'https://example.test/documents', coverage: undefined },
+    '\n# ' + title + '\n\n## Description\n\nWhat it covers.\n'));
+  link('SRC-20261206-AAAA', 'Charter');
+  link('SRC-20261206-BBBB', 'Standards');
+  const result = checkWiki(root, manifestAt(root));
+  assert.deepEqual([result.errors, result.warnings], [[], []]);
+  assert.match(wikiIndex(result), /\[Charter\][^\n]*client, link only, <https:\/\/example\.test\/documents>/);
+  link('SRC-20261206-CCCC', 'Charter');
+  assert.match(checkWiki(root, manifestAt(root)).warnings[0].reason, /same url as SRC-20261206-AAAA/);
 });
 
 test('search reports wiki pages and source texts apart from project records', () => {

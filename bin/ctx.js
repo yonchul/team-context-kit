@@ -1342,6 +1342,7 @@ async function wikiCommand(subcommand = 'status') {
     process.exitCode = 1;
     return;
   }
+  if (plan.files.length && plan.index.length) console.log('Changes in wiki/index.md:\n' + plan.index.map(line => '  ' + line).join('\n'));
   console.log('Review ID: ' + plan.tree);
   const message = !plan.files.length ? '' : plainText(options.message ?? (options.yes ? undefined : await ask('What did this session add?', 'Wiki update')) ?? 'Wiki update', 'Message');
   if (!await approved(plan.files.length ? 'Publish these changes and close the session?' : 'Nothing changed. Close the session?', true)) return;

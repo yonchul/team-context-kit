@@ -38,8 +38,10 @@ Get the ID with `ctx new-id SRC` from the personal zone.
 The text of this part, as written in the document.
 ```
 
-- `class`: `normative` (contract, regulation, approved specification), `decision` (accepted, with a named authorizer), `client` (what the customer does or wants), `reference` (standard, vendor documentation), `theory` (books, articles, training).
-- `mode`: `compiled` keeps the text. `link` keeps only the `url` and a short `## Description`.
+- `class`: `normative` (binds this project: contract, regulation, approved specification), `decision` (accepted, with a named authorizer), `client` (how the customer works or what it wants, including its internal policies and charters), `reference` (standard, vendor documentation), `theory` (books, articles, training).
+- `mode`: `compiled` keeps the text. `link` keeps only the `url` and a short `## Description` that says what the document covers. A link needs no page: the index lists it. Leave `original`, `sha256` and `coverage` out.
+- `url`: prefer a lasting page over a direct download address. Several documents may share one page; name the document to open in the description.
+- `page_version`: the version of the page, or the date of the document when the page has none.
 - `coverage`: `partial` when a section, table, image or scan was not read. Say what in `coverage_notes`.
 - `supersedes`: IDs of earlier versions of the same document.
 - Use headings so that pages can cite a part. Keep the source language and wording. Do not summarize.
@@ -70,11 +72,12 @@ The customer divides leased area by total area [SRC-20261206-7K2M#occupancy, cli
 - Use the manifest's language. Use Markdown links between pages. Prefer small pages on one concept.
 - Describe a diagram in a cited paragraph next to it.
 
-## Team wiki or corporate knowledge base
+## Where a document belongs
 
 | Place | Signs |
 | --- | --- |
-| Confluence or Azure DevOps wiki, with a link here | Other teams need it. It is an official policy, process or specification. Its owner is outside the team |
+| The publisher's own page, with a link here | An official document of the customer or another organization: its policy, charter, standard or law. A copy here becomes outdated |
+| Confluence or Azure DevOps wiki, with a link here | Our own document that other teams need, or an official policy, process or specification with an owner outside the team |
 | This wiki | It matters only to this project or team. It is domain theory for the agents' work. It combines several sources |
 
-When a document belongs in the corporate knowledge base, say why and insist on storing it there. Draft the page and name the space; the person publishes it. Then keep the link as a source here. The person decides. If they refuse, write the reason in `placement` and do not ask again about that document.
+When a document belongs elsewhere, say why and insist on keeping only the link here. For the corporate knowledge base draft the page and ask which space it goes to; the person publishes it. The person decides. The team may want the full text of an official document when the work depends on its details. Write the decision and the reason in `placement`, and do not ask again about that document.
