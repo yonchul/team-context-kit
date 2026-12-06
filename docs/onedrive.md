@@ -108,7 +108,7 @@ Before working, wait until OneDrive shows **Up to date**. Before signing out, wa
 
 ## Find the folder for ctx
 
-`ctx` needs the path of the synced folder.
+Members usually need no path: `ctx join` run in any terminal finds the team in the folders OneDrive syncs and asks **Is this your team?**. The administrator needs the path for `ctx init`, and a member needs it only when `ctx join` finds nothing.
 
 - **Mac.** In Finder, open the library, hold **Option**, open the **View** menu and choose **Show Path Bar**. Control-click the folder in the path bar and choose **Copy as Pathname**. You can also drag the folder into the Terminal window to paste its path.
 - **Windows.** In File Explorer, right-click the folder and choose **Copy as path**.
@@ -120,7 +120,7 @@ cd ~/"Library/CloudStorage/OneDrive-SharedLibraries-<Organization>/<Site> - <Lib
 ctx join
 ```
 
-Keep `~/` outside the quotation marks, or paste the full path that starts with `/Users/`. The administrator runs `ctx init` in the library folder itself. Members run `ctx join` in their own folder. [Set up a team](setup.md)
+Keep `~/` outside the quotation marks, or paste the full path that starts with `/Users/`. The administrator runs `ctx init` in the library folder itself. Members run `ctx join` anywhere, or in their own folder. [Set up a team](setup.md)
 
 ## Troubleshooting
 

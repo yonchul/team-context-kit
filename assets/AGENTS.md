@@ -1,6 +1,18 @@
 # Personal context instructions
 
-Team ID **{{TEAM}}**. Owner handle **{{HANDLE}}**. Write only inside this active personal zone. The local `ctx workspace-path --handle {{HANDLE}}` command, run from this zone, locates the device’s workspace map. Read only the peer paths approved there. If no map is available, ask the owner to run join or supply a verified path.
+Team ID **{{TEAM}}**. Owner handle **{{HANDLE}}**. Write only inside this active personal zone. Teammates are the active members listed in the team manifest, `../../manifest.json`; the administrator adds them there and nobody needs to join again. The local `ctx workspace-path --handle {{HANDLE}}` command, run from this zone, brings the device’s workspace map up to date and prints its location. Read only the peer paths approved there. If no map is available, ask the owner to run join or supply a verified path.
+
+## Kit version first
+
+This check is mandatory and comes before any other step of every session, including reading the handoff. Run `ctx status --json` from this zone. If `ctx` is missing, or answers with an unknown command or an older version than the team, run the team’s copy instead: `node ../../.ctx/kit/bin/ctx.js status --json`, and use that same path for `upgrade`. Act on `required_action`:
+
+- `none`: continue with the session.
+- `upgrade`: change no other file and do no other work. Tell the owner the team moved to a new kit version. Run `ctx upgrade` to preview the change and show the owner the files it changes. After the owner approves, run `ctx upgrade --yes --commit`, so the update is saved as its own commit apart from their notes. Then run `ctx status --json` again and continue only when it reports `none`.
+- `wait_for_sync`: stop. Tell the owner that OneDrive is still bringing the new version and to start a new session when it shows Up to date.
+- `contact_admin`: stop. Tell the owner to ask the team administrator, quoting the `reason`.
+- `join`: tell the owner to run `ctx join` in this folder, then continue.
+
+If `ctx upgrade` reports a conflict, stop and show it to the owner. Never resolve it yourself: do not edit managed blocks, `.ctx-zone.json`, `scripts/` or the files of `.ctx/kit` by hand, and never add `--replace-checker` without the owner’s explicit decision. If the upgrade leaves files with unsaved edits, show them and let the owner decide what to commit. Do not work around the check: search, alignment, findings, new IDs and archive refuse to run until the zone matches the team.
 
 ## Start and recover
 

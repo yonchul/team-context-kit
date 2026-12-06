@@ -7,9 +7,10 @@ Commands that make administrative or record changes normally show a preview. App
 | `ctx init` | Ask for the team settings, preview, and create the team root and optionally the administrator's zone. `--config` and `--roster` files are still accepted. |
 | `ctx onboard` | Add teammates one at a time and approve or decline access requests (`--approve`, `--decline`). Prints the Contribute grant and a message for the new member. `ctx member add --member FILE` does the same from a JSON entry. |
 | `ctx team` | Add glossary keys, approved AI assistants and decision owners to the manifest. |
-| `ctx join` | Pick or confirm the member, verify the account and folder, initialize or check personal Git, and generate device-local workspace files. `ctx join --request` asks to join the team. |
+| `ctx status` | Say what the current folder needs next. In a personal zone: the zone's kit version against the team's, whether this computer is joined, unsaved changes, and the teammates in view; works offline. In the team folder: the installed kit, the team version, the team copy in `.ctx/kit`, the latest release on GitHub (`--offline` skips it), members still waiting to upgrade, and access requests. `--json` gives `required_action` and `next` for agents. |
+| `ctx join` | Find the team in the folders OneDrive syncs when run outside it, then pick or confirm the member, verify the account and folder, initialize or check personal Git, and generate device-local workspace files. `ctx join --request` asks to join the team. |
 | `ctx join --single-root --peer anna` | Open only the owner's zone in the IDE while allowing the specified peer through the local map. |
-| `ctx workspace-path` | Print the path to the device-local peer map. |
+| `ctx workspace-path` | Bring the device-local peer map up to date with the manifest and print its path. |
 | `ctx search export --peer anna` | Search approved records by term or stable ID and report coverage. |
 | `ctx alignment --active active.json` | Compare saved peer revisions for the active topic. Use `--limit` to review fewer records and `--ack` to confirm reviewed coverage. |
 | `ctx finding --input finding.json` | Preview one finding with two verified excerpts and create or update the pair's record. |
@@ -18,7 +19,7 @@ Commands that make administrative or record changes normally show a preview. App
 | `ctx archive` and `ctx archive --id ID` | List archive candidates, held records and review-due records, then preview and apply a move to `archive/` or a `--restore`. |
 | `ctx review` and `ctx review apply` | Review Git status, diff and working bytes, then apply the approved commit or stash to exact paths. |
 | `ctx doctor` | Check path lengths, Git integrity, possible conflict copies, and access symptoms. |
-| `ctx upgrade --team` and `ctx upgrade` | Publish a template version to the manifest, then preview and apply managed updates and the standalone checker in each personal zone. A checker that matches neither the zone's recorded baseline nor a file an earlier build shipped is reported as a conflict; review the diff and repeat with `--replace-checker` to replace it. |
+| `ctx upgrade --team` and `ctx upgrade` | `--team` publishes the installed kit: the version in the manifest and the team copy in `.ctx/kit`. In a personal zone, `ctx upgrade` previews and applies the managed updates and the standalone checker, refreshes this computer's workspace, and with `--commit` saves the update as its own commit. While a zone is behind the team, `search`, `alignment`, `finding`, `new-id` and `archive` refuse to run. A checker that matches neither the zone's recorded baseline nor a file an earlier build shipped is reported as a conflict; review the diff and repeat with `--replace-checker` to replace it. |
 | `ctx offboard --handle anna --successor ben` | Preview open questions and an archive move. Confirm handoff and revoked access before applying. |
 | `ctx migrate-json` | Convert older YAML zones using the previous build's bundled parser. [Migration steps](records.md#convert-a-zone-from-the-yaml-build) |
 
