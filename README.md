@@ -2,7 +2,7 @@
 
 Shared project memory for teams that work with AI assistants. Each person keeps versioned Markdown notes in their own folder, and the assistant shows where teammates' notes overlap or disagree.
 
-> **Status: beta (`1.0.0-beta.1`).** The local workflow is covered by automated tests. The SharePoint, OneDrive and GitHub Copilot setup is in pilot. See [Limitations](#limitations).
+> **Status: beta (`1.0.0-beta.2`).** The local workflow is covered by automated tests. The SharePoint, OneDrive and GitHub Copilot setup is in pilot. See [Limitations](#limitations).
 
 ## Contents
 

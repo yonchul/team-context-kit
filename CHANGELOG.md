@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-beta.2
 
 - **New teammates need no new join.** The workspace marks the whole `members/` folder read-only except the owner's own folder (`files.readonlyInclude` and `files.readonlyExclude`) and hides teammates' settings, skills and archives from editor search with one pattern each, so a folder the administrator adds is protected as soon as it syncs. The peer map follows the team manifest: `ctx search`, `ctx alignment`, findings and `ctx workspace-path` include a new member from the next call and update the map file that agents read. A list chosen with `--peer` stays fixed.
 - **One upgrade for the whole team.** `ctx upgrade --team` writes the version to the manifest and a copy of the kit to `<team>/.ctx/kit`, with an index of file checksums. When the kit on a member's computer differs from the team's, `ctx` runs the team copy, so members install nothing. `AGENTS.md` requires the assistant to run `ctx status --json` before any other step of a session; when the zone is behind, it previews `ctx upgrade`, applies it after the owner approves and saves it as its own commit (`ctx upgrade --commit`). Until then `search`, `alignment`, `finding`, `new-id` and `archive` refuse to run. A team copy that OneDrive has not fully delivered is detected and the zone waits. `ctx upgrade` also refreshes the device's workspace. `ctx init` creates the team copy, the access checklist keeps `.ctx/` writable for library owners only, and `ctx doctor` warns when it is writable on SharePoint.

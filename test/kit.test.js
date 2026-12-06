@@ -524,7 +524,7 @@ test('upgrade preserves author text and reports a modified managed block', () =>
   const own = ownZone(path.join(root, 'members', 'anna'));
   const file = path.join(own.zone, 'AGENTS.md');
   const installed = fs.readFileSync(file, 'utf8');
-  const prior = installed.replace('v=1.0.0-beta.1', 'v=1.0.0-beta.0').replace('## Close', '## End');
+  const prior = installed.replace('v=' + require('../package.json').version, 'v=1.0.0-beta.0').replace('## Close', '## End');
   const meta = path.join(own.zone, '.ctx-zone.json');
   const identity = jsonRead(fs.readFileSync(meta, 'utf8'));
   identity.template_version = '1.0.0-beta.0';
