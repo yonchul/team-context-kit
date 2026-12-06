@@ -1316,7 +1316,7 @@ test('a role change reaches the zone through ctx status and ctx upgrade', () => 
   const changed = run(['team', '--handle', 'anna', '--role', 'QA', '--yes'], root, env);
   assert.equal(changed.status, 0, changed.stderr);
   assert.match(changed.stdout, /Skills added: +ctx-bug-report/);
-  assert.match(changed.stdout, /Skills removed: +ctx-code-verify/);
+  assert.match(changed.stdout, /Skills removed: +ctx-discovery-synthesis/);
   assert.deepEqual(memberAt(manifestAt(root), 'anna').roles, ['QA']);
   assert.equal(status().required_action, 'upgrade');
   // Work commands are not blocked by a role change; the agent applies it first by rule.
@@ -1410,7 +1410,7 @@ test('roles are picked from the list by number or name, and a linked code reposi
   const picked = wizard(['onboard'], root, ['y', 'Kim Example', 'kim@example.test', '6, Data Steward', '', 'y', 'n'], state);
   assert.equal(picked.status, 0, picked.stderr);
   assert.deepEqual(memberAt(manifestAt(root), 'kim').roles, ['Tech Lead', 'Data Steward']);
-  assert.match(picked.stdout, /Tech Lead: 4 role skill\(s\)/);
+  assert.match(picked.stdout, /Tech Lead: 8 role skill\(s\)/);
 
   const zone = path.join(root, 'members', 'anna');
   const env = { CTX_STATE_DIR: state };

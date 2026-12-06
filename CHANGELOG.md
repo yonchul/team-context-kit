@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-beta.4
+
+- **Wider role skill sets.** Every role now brings 6 to 10 skills instead of 3 to 5, mostly by sharing skills between roles. Team Lead goes from 3 to 10 and adds release scope, stakeholder updates, story refinement, technical breakdown and tech debt. Members get the new skills with `ctx upgrade`; skills they removed stay removed. [Skills by role](docs/skills.md)
+- **Three new skills.** `ctx-retro` and `ctx-risk-log` for a Team Lead, and `ctx-code-review` for a Tech Lead and an Engineer, 38 role skills in all.
+
 ## 1.0.0-beta.3
 
 - **Skills by role.** Members pick their roles from a list of ten in `ctx onboard`, `ctx init` and `ctx join --request`: Business Analyst, Product Owner, Product Manager, Designer, Team Lead, Tech Lead, Architect, Engineer, QA and QA Automation. Each role installs its skills next to the core ones, 35 in all, such as `ctx-story-refine`, `ctx-edge-cases` and `ctx-code-verify` for a Business Analyst or `ctx-test-design` and `ctx-coverage-map` for QA. Several roles add up. **Other** takes any text and gets the core skills only. Roles typed in earlier versions match by label or alias, such as "BA" or "QA", and get their skills with the next upgrade. The list is in `assets/roles.json`; [Skills by role](docs/skills.md) describes every skill.
