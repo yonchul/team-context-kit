@@ -15,54 +15,57 @@ A role matches by its label or one of its other names in any letter case, so rol
 
 | Role | Also matches | Skills |
 | --- | --- | --- |
-| Business Analyst | BA, Analyst, Бізнес-аналітик, Бізнес аналітик, Аналітик, БА | `ctx-story-refine`, `ctx-edge-cases`, `ctx-code-verify`, `ctx-process-flow`, `ctx-requirements-trace` |
-| Product Owner | PO, Продакт оунер, Власник продукту, ПО | `ctx-story-refine`, `ctx-edge-cases`, `ctx-backlog-prioritize`, `ctx-release-scope`, `ctx-stakeholder-update` |
-| Product Manager | PM, Продакт менеджер, Продакт-менеджер, ПМ | `ctx-product-brief`, `ctx-discovery-synthesis`, `ctx-success-metrics`, `ctx-roadmap-review` |
-| Designer | UX, UI, UX/UI, UI/UX, UX Designer, UI Designer, Product Designer, Дизайнер | `ctx-design-brief`, `ctx-ux-review`, `ctx-design-handoff`, `ctx-ux-copy` |
-| Team Lead | TL, Teamlead, Тімлід, Тім лід | `ctx-sprint-readiness`, `ctx-team-digest`, `ctx-onboarding-plan` |
-| Tech Lead | Techlead, Technical Lead, Техлід, Тех лід | `ctx-tech-breakdown`, `ctx-code-verify`, `ctx-adr`, `ctx-tech-debt` |
-| Architect | Solution Architect, Software Architect, Solutions Architect, Архітектор | `ctx-adr`, `ctx-architecture-impact`, `ctx-nfr-check`, `ctx-c4-diagram` |
-| Engineer | Developer, Dev, Software Engineer, Software Developer, Frontend, Backend, Fullstack, Full-stack, Mobile, Frontend Developer, Backend Developer, Розробник, Інженер, Девелопер | `ctx-dev-clarify`, `ctx-impl-plan`, `ctx-pr-description`, `ctx-code-verify` |
-| QA | QA Engineer, Manual QA, Tester, Test Engineer, Тестувальник, КУА | `ctx-test-design`, `ctx-edge-cases`, `ctx-bug-report`, `ctx-regression-scope` |
-| QA Automation | AQA, Automation QA, QA Automation Engineer, Test Automation Engineer, SDET, КУА автомейшн | `ctx-automation-candidates`, `ctx-case-to-spec`, `ctx-flaky-triage`, `ctx-coverage-map` |
+| Business Analyst | BA, Analyst, Бізнес-аналітик, Бізнес аналітик, Аналітик, БА | `ctx-story-refine`, `ctx-edge-cases`, `ctx-code-verify`, `ctx-process-flow`, `ctx-requirements-trace`, `ctx-discovery-synthesis` |
+| Product Owner | PO, Продакт оунер, Власник продукту, ПО | `ctx-story-refine`, `ctx-edge-cases`, `ctx-backlog-prioritize`, `ctx-release-scope`, `ctx-stakeholder-update`, `ctx-success-metrics`, `ctx-roadmap-review` |
+| Product Manager | PM, Продакт менеджер, Продакт-менеджер, ПМ | `ctx-product-brief`, `ctx-discovery-synthesis`, `ctx-success-metrics`, `ctx-roadmap-review`, `ctx-backlog-prioritize`, `ctx-stakeholder-update` |
+| Designer | UX, UI, UX/UI, UI/UX, UX Designer, UI Designer, Product Designer, Дизайнер | `ctx-design-brief`, `ctx-ux-review`, `ctx-design-handoff`, `ctx-ux-copy`, `ctx-edge-cases`, `ctx-discovery-synthesis` |
+| Team Lead | TL, Teamlead, Тімлід, Тім лід | `ctx-sprint-readiness`, `ctx-team-digest`, `ctx-onboarding-plan`, `ctx-release-scope`, `ctx-stakeholder-update`, `ctx-story-refine`, `ctx-tech-breakdown`, `ctx-tech-debt`, `ctx-retro`, `ctx-risk-log` |
+| Tech Lead | Techlead, Technical Lead, Техлід, Тех лід | `ctx-tech-breakdown`, `ctx-code-verify`, `ctx-adr`, `ctx-tech-debt`, `ctx-impl-plan`, `ctx-architecture-impact`, `ctx-nfr-check`, `ctx-code-review` |
+| Architect | Solution Architect, Software Architect, Solutions Architect, Архітектор | `ctx-adr`, `ctx-architecture-impact`, `ctx-nfr-check`, `ctx-c4-diagram`, `ctx-code-verify`, `ctx-tech-debt` |
+| Engineer | Developer, Dev, Software Engineer, Software Developer, Frontend, Backend, Fullstack, Full-stack, Mobile, Frontend Developer, Backend Developer, Розробник, Інженер, Девелопер | `ctx-dev-clarify`, `ctx-impl-plan`, `ctx-pr-description`, `ctx-code-verify`, `ctx-edge-cases`, `ctx-bug-report`, `ctx-tech-breakdown`, `ctx-code-review` |
+| QA | QA Engineer, Manual QA, Tester, Test Engineer, Тестувальник, КУА | `ctx-test-design`, `ctx-edge-cases`, `ctx-bug-report`, `ctx-regression-scope`, `ctx-code-verify`, `ctx-requirements-trace`, `ctx-coverage-map` |
+| QA Automation | AQA, Automation QA, QA Automation Engineer, Test Automation Engineer, SDET, КУА автомейшн | `ctx-automation-candidates`, `ctx-case-to-spec`, `ctx-flaky-triage`, `ctx-coverage-map`, `ctx-test-design`, `ctx-bug-report`, `ctx-regression-scope` |
 
 ## Role skills
 
 | Skill | What it does | Roles |
 | --- | --- | --- |
 | `ctx-adr` | Write an architecture decision record: context, options with trade-offs, the decision, consequences and review conditions, as an ADR in your zone | Tech Lead, Architect |
-| `ctx-architecture-impact` | Assess how a proposed change affects components, data, integrations, non-functional requirements and other teams, before it is built | Architect |
+| `ctx-architecture-impact` | Assess how a proposed change affects components, data, integrations, non-functional requirements and other teams, before it is built | Tech Lead, Architect |
 | `ctx-automation-candidates` | Choose which tests to automate, at which level, and in what order, using the test pyramid, risk and maintenance cost | QA Automation |
-| `ctx-backlog-prioritize` | Prioritize a backlog with an explicit framework (RICE, ICE, MoSCoW or value vs effort) and a written rationale | Product Owner |
-| `ctx-bug-report` | Turn an observed problem into a reproducible bug report: environment, minimal steps, expected vs actual, evidence and severity, without guessing the cause | QA |
+| `ctx-backlog-prioritize` | Prioritize a backlog with an explicit framework (RICE, ICE, MoSCoW or value vs effort) and a written rationale | Product Owner, Product Manager |
+| `ctx-bug-report` | Turn an observed problem into a reproducible bug report: environment, minimal steps, expected vs actual, evidence and severity, without guessing the cause | Engineer, QA, QA Automation |
 | `ctx-c4-diagram` | Draw C4 architecture diagrams (system context, containers, components) in Mermaid from records and, read-only, from code | Architect |
 | `ctx-case-to-spec` | Turn a manual test case into an automated test skeleton in the framework the team uses, with clear arrange/act/assert steps, stable selectors and no fixed waits | QA Automation |
-| `ctx-code-verify` | Check, read-only, whether a story, requirement or decision matches what the code actually does, with file and line citations | Business Analyst, Tech Lead, Engineer |
-| `ctx-coverage-map` | Map acceptance criteria and risks to automated tests and report what is untested, weakly tested or stale, with file and line evidence | QA Automation |
+| `ctx-code-review` | Review a code change against its story and decisions, and for correctness, security, performance and maintainability, with file and line evidence | Tech Lead, Engineer |
+| `ctx-code-verify` | Check, read-only, whether a story, requirement or decision matches what the code actually does, with file and line citations | Business Analyst, Tech Lead, Architect, Engineer, QA |
+| `ctx-coverage-map` | Map acceptance criteria and risks to automated tests and report what is untested, weakly tested or stale, with file and line evidence | QA, QA Automation |
 | `ctx-design-brief` | Turn a story or PRD into a design brief: users, goals, scenarios, content, constraints, states to design and open questions | Designer |
 | `ctx-design-handoff` | Write a developer handoff spec from a design: layout, tokens, components, states, interactions, responsive behaviour, edge cases and accessibility | Designer |
 | `ctx-dev-clarify` | Find the questions to settle before implementing a story: ambiguous criteria, missing rules, conflicts with decisions or code, and who answers each | Engineer |
-| `ctx-discovery-synthesis` | Synthesize interviews, surveys, support tickets or feedback into themes, insights and opportunities, each with evidence and confidence | Product Manager |
-| `ctx-edge-cases` | Find edge cases and unhappy paths a story, requirement or change has not covered yet | Business Analyst, Product Owner, QA |
+| `ctx-discovery-synthesis` | Synthesize interviews, surveys, support tickets or feedback into themes, insights and opportunities, each with evidence and confidence | Business Analyst, Product Manager, Designer |
+| `ctx-edge-cases` | Find edge cases and unhappy paths a story, requirement or change has not covered yet | Business Analyst, Product Owner, Designer, Engineer, QA |
 | `ctx-flaky-triage` | Investigate a flaky automated test: measure the failure rate, classify the cause (timing, shared state, order, environment, product bug) and propose a fix, before changing anything | QA Automation |
-| `ctx-impl-plan` | Write an implementation plan for a story or change: requirements and constraints, phased steps, files, tests, alternatives, risks and rollout | Engineer |
-| `ctx-nfr-check` | Define and check non-functional requirements: performance, scalability, availability, security, privacy, observability, maintainability and cost, with measurable targets | Architect |
+| `ctx-impl-plan` | Write an implementation plan for a story or change: requirements and constraints, phased steps, files, tests, alternatives, risks and rollout | Tech Lead, Engineer |
+| `ctx-nfr-check` | Define and check non-functional requirements: performance, scalability, availability, security, privacy, observability, maintainability and cost, with measurable targets | Tech Lead, Architect |
 | `ctx-onboarding-plan` | Prepare an onboarding plan for a new teammate: what to read, whom to meet, first tasks and checkpoints, built from the team context | Team Lead |
 | `ctx-pr-description` | Write a pull request description that links the change to its story, decisions and tests: why, what changed, how it was verified, risks and rollout | Engineer |
 | `ctx-process-flow` | Describe a business process as it is and as it should be, as a Mermaid diagram with steps, roles, decisions and exceptions | Business Analyst |
 | `ctx-product-brief` | Turn a problem or feature idea into a product brief or PRD: problem, goals, non-goals, users, requirements by priority, success metrics and open questions | Product Manager |
-| `ctx-regression-scope` | Decide what to retest after a change: affected features, integrations and data, risk-ranked, with the smallest test set that gives confidence | QA |
-| `ctx-release-scope` | Define the goal and scope of a sprint or release: must-have, should-have and stretch items, capacity, risks and definition of done | Product Owner |
-| `ctx-requirements-trace` | Trace requirements to stories, decisions and tests and report the gaps | Business Analyst |
-| `ctx-roadmap-review` | Build or update a roadmap (Now / Next / Later or quarterly themes) and check it for dependencies, capacity and risks | Product Manager |
+| `ctx-regression-scope` | Decide what to retest after a change: affected features, integrations and data, risk-ranked, with the smallest test set that gives confidence | QA, QA Automation |
+| `ctx-release-scope` | Define the goal and scope of a sprint or release: must-have, should-have and stretch items, capacity, risks and definition of done | Product Owner, Team Lead |
+| `ctx-requirements-trace` | Trace requirements to stories, decisions and tests and report the gaps | Business Analyst, QA |
+| `ctx-retro` | Prepare or summarize a team retrospective: follow-up on past actions, what went well and what did not, patterns, and one to three improvements with an owner and a date | Team Lead |
+| `ctx-risk-log` | Keep a register of delivery risks, blockers and dependencies with likelihood, impact, owner, response and review date | Team Lead |
+| `ctx-roadmap-review` | Build or update a roadmap (Now / Next / Later or quarterly themes) and check it for dependencies, capacity and risks | Product Owner, Product Manager |
 | `ctx-sprint-readiness` | Check whether stories are ready for development against a definition of ready: clear acceptance criteria, answered blocking questions, dependencies, design and estimates | Team Lead |
-| `ctx-stakeholder-update` | Write a status update for a given audience: executives, the engineering team, partner teams or customers, with green/yellow/red status, risks and asks | Product Owner |
-| `ctx-story-refine` | Refine a draft user story until a team can build and test it: INVEST check, acceptance criteria, open questions | Business Analyst, Product Owner |
-| `ctx-success-metrics` | Define success metrics and targets for a feature or goal, or review metrics against targets with trends and actions | Product Manager |
+| `ctx-stakeholder-update` | Write a status update for a given audience: executives, the engineering team, partner teams or customers, with green/yellow/red status, risks and asks | Product Owner, Product Manager, Team Lead |
+| `ctx-story-refine` | Refine a draft user story until a team can build and test it: INVEST check, acceptance criteria, open questions | Business Analyst, Product Owner, Team Lead |
+| `ctx-success-metrics` | Define success metrics and targets for a feature or goal, or review metrics against targets with trends and actions | Product Owner, Product Manager |
 | `ctx-team-digest` | Summarize what changed across the team in a period: decisions, requirement changes, findings, open questions and blockers, from saved peer records | Team Lead |
-| `ctx-tech-breakdown` | Break a story or feature into technical tasks with estimates, dependencies, risks and a suggested order | Tech Lead |
-| `ctx-tech-debt` | Identify, categorize and prioritize technical debt with a score and a remediation plan that runs alongside feature work | Tech Lead |
-| `ctx-test-design` | Design test cases from acceptance criteria and risks with equivalence classes, boundary values, state transitions and decision tables, and choose the test level for each | QA |
+| `ctx-tech-breakdown` | Break a story or feature into technical tasks with estimates, dependencies, risks and a suggested order | Team Lead, Tech Lead, Engineer |
+| `ctx-tech-debt` | Identify, categorize and prioritize technical debt with a score and a remediation plan that runs alongside feature work | Team Lead, Tech Lead, Architect |
+| `ctx-test-design` | Design test cases from acceptance criteria and risks with equivalence classes, boundary values, state transitions and decision tables, and choose the test level for each | QA, QA Automation |
 | `ctx-ux-copy` | Write or review interface copy: buttons, error messages, empty states, confirmations, tooltips and onboarding text, with alternatives and notes for translators | Designer |
 | `ctx-ux-review` | Review a design, screen or flow for usability, visual hierarchy, consistency and accessibility (WCAG 2.1 AA), with findings ranked by severity | Designer |
 

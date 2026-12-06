@@ -6,61 +6,61 @@
       "key": "business-analyst",
       "label": "Business Analyst",
       "aliases": ["BA", "Business Analyst", "Analyst", "Бізнес-аналітик", "Бізнес аналітик", "Аналітик", "БА"],
-      "skills": ["ctx-story-refine", "ctx-edge-cases", "ctx-code-verify", "ctx-process-flow", "ctx-requirements-trace"]
+      "skills": ["ctx-story-refine", "ctx-edge-cases", "ctx-code-verify", "ctx-process-flow", "ctx-requirements-trace", "ctx-discovery-synthesis"]
     },
     {
       "key": "product-owner",
       "label": "Product Owner",
       "aliases": ["PO", "Product Owner", "Продакт оунер", "Власник продукту", "ПО"],
-      "skills": ["ctx-story-refine", "ctx-edge-cases", "ctx-backlog-prioritize", "ctx-release-scope", "ctx-stakeholder-update"]
+      "skills": ["ctx-story-refine", "ctx-edge-cases", "ctx-backlog-prioritize", "ctx-release-scope", "ctx-stakeholder-update", "ctx-success-metrics", "ctx-roadmap-review"]
     },
     {
       "key": "product-manager",
       "label": "Product Manager",
       "aliases": ["PM", "Product Manager", "Продакт менеджер", "Продакт-менеджер", "ПМ"],
-      "skills": ["ctx-product-brief", "ctx-discovery-synthesis", "ctx-success-metrics", "ctx-roadmap-review"]
+      "skills": ["ctx-product-brief", "ctx-discovery-synthesis", "ctx-success-metrics", "ctx-roadmap-review", "ctx-backlog-prioritize", "ctx-stakeholder-update"]
     },
     {
       "key": "designer",
       "label": "Designer",
       "aliases": ["Designer", "UX", "UI", "UX/UI", "UI/UX", "UX Designer", "UI Designer", "Product Designer", "Дизайнер"],
-      "skills": ["ctx-design-brief", "ctx-ux-review", "ctx-design-handoff", "ctx-ux-copy"]
+      "skills": ["ctx-design-brief", "ctx-ux-review", "ctx-design-handoff", "ctx-ux-copy", "ctx-edge-cases", "ctx-discovery-synthesis"]
     },
     {
       "key": "team-lead",
       "label": "Team Lead",
       "aliases": ["TL", "Team Lead", "Teamlead", "Тімлід", "Тім лід"],
-      "skills": ["ctx-sprint-readiness", "ctx-team-digest", "ctx-onboarding-plan"]
+      "skills": ["ctx-sprint-readiness", "ctx-team-digest", "ctx-onboarding-plan", "ctx-release-scope", "ctx-stakeholder-update", "ctx-story-refine", "ctx-tech-breakdown", "ctx-tech-debt", "ctx-retro", "ctx-risk-log"]
     },
     {
       "key": "tech-lead",
       "label": "Tech Lead",
       "aliases": ["Tech Lead", "Techlead", "Technical Lead", "Техлід", "Тех лід"],
-      "skills": ["ctx-tech-breakdown", "ctx-code-verify", "ctx-adr", "ctx-tech-debt"]
+      "skills": ["ctx-tech-breakdown", "ctx-code-verify", "ctx-adr", "ctx-tech-debt", "ctx-impl-plan", "ctx-architecture-impact", "ctx-nfr-check", "ctx-code-review"]
     },
     {
       "key": "architect",
       "label": "Architect",
       "aliases": ["Architect", "Solution Architect", "Software Architect", "Solutions Architect", "Архітектор"],
-      "skills": ["ctx-adr", "ctx-architecture-impact", "ctx-nfr-check", "ctx-c4-diagram"]
+      "skills": ["ctx-adr", "ctx-architecture-impact", "ctx-nfr-check", "ctx-c4-diagram", "ctx-code-verify", "ctx-tech-debt"]
     },
     {
       "key": "engineer",
       "label": "Engineer",
       "aliases": ["Engineer", "Developer", "Dev", "Software Engineer", "Software Developer", "Frontend", "Backend", "Fullstack", "Full-stack", "Mobile", "Frontend Developer", "Backend Developer", "Розробник", "Інженер", "Девелопер"],
-      "skills": ["ctx-dev-clarify", "ctx-impl-plan", "ctx-pr-description", "ctx-code-verify"]
+      "skills": ["ctx-dev-clarify", "ctx-impl-plan", "ctx-pr-description", "ctx-code-verify", "ctx-edge-cases", "ctx-bug-report", "ctx-tech-breakdown", "ctx-code-review"]
     },
     {
       "key": "qa",
       "label": "QA",
       "aliases": ["QA", "QA Engineer", "Manual QA", "Tester", "Test Engineer", "Тестувальник", "КУА"],
-      "skills": ["ctx-test-design", "ctx-edge-cases", "ctx-bug-report", "ctx-regression-scope"]
+      "skills": ["ctx-test-design", "ctx-edge-cases", "ctx-bug-report", "ctx-regression-scope", "ctx-code-verify", "ctx-requirements-trace", "ctx-coverage-map"]
     },
     {
       "key": "qa-automation",
       "label": "QA Automation",
       "aliases": ["QA Automation", "AQA", "Automation QA", "QA Automation Engineer", "Test Automation Engineer", "SDET", "КУА автомейшн"],
-      "skills": ["ctx-automation-candidates", "ctx-case-to-spec", "ctx-flaky-triage", "ctx-coverage-map"]
+      "skills": ["ctx-automation-candidates", "ctx-case-to-spec", "ctx-flaky-triage", "ctx-coverage-map", "ctx-test-design", "ctx-bug-report", "ctx-regression-scope"]
     }
   ]
 }
