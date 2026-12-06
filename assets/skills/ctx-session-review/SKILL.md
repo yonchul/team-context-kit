@@ -5,7 +5,7 @@ description: Recover a context session, review pending changes before switching 
 
 # Review the session
 
-At startup read your own context index, project, state, handoff, open questions, and the latest changelog. Report the previous result, evidence, unresolved question and next step. Check alignment. Use only your active zone for writes.
+First run the kit version check from AGENTS.md (`ctx status --json`) and finish any required upgrade, as its own commit, before anything else. At startup read your own context index, project, state, handoff, open questions, and the latest changelog. Report the previous result, evidence, unresolved question and next step. Check alignment. Use only your active zone for writes.
 
 Before switching:
 1. Inspect Source Control or run `ctx review` from your zone to see staged, working and untracked contents, renames and deletions. Group by topic. For an explicit continuation of the same item, continue.

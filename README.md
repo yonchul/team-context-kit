@@ -67,18 +67,25 @@ acme-billing/            a SharePoint library synced by OneDrive, or a local fol
 
 ## Install
 
-Everyone who uses the kit installs it once: the administrator and every member. The kit is installed from source.
+Everyone who uses the kit installs it once with one command: the administrator and every member.
 
 ```sh
-git clone https://github.com/yonchul/team-context-kit.git
-cd team-context-kit
-npm link
+npm install -g github:yonchul/team-context-kit
 ctx --version
 ```
 
-`npm link` makes the `ctx` command available in every folder. If npm reports a permission error, install Node.js with a version manager such as nvm, or use your organization's approved way to install global npm packages. Without `npm link`, run `node /path/to/team-context-kit/bin/ctx.js` instead of `ctx`.
+This makes the `ctx` command available in every folder. It needs Git, because npm downloads the kit from GitHub. If npm reports a permission error, install Node.js with a version manager such as nvm, or use your organization's approved way to install global npm packages.
 
-To update, run `git pull` in the `team-context-kit` folder. If the [changelog](CHANGELOG.md) announces a new template version, the administrator runs `ctx upgrade --team` in the team folder, and each member then runs `ctx upgrade` in their own folder.
+### Update
+
+Only the administrator updates. `ctx status` in the team folder says when a new kit is available. The administrator installs it with the same command and publishes it to the team:
+
+```sh
+npm install -g github:yonchul/team-context-kit
+ctx upgrade --team
+```
+
+`ctx upgrade --team` records the version in the team manifest and puts a copy of the kit in the team folder, `.ctx/kit`, which OneDrive delivers to everyone. Members do nothing: on their computers `ctx` runs the team's copy, and at the start of the next session their assistant sees the new version, shows the change and saves it in their folder as its own commit. The administrator follows the rollout with `ctx status` in the team folder. [How the upgrade works](docs/setup.md#upgrade-the-team)
 
 ## Quick start
 
@@ -107,7 +114,8 @@ cd members/<you> && ctx join     # connect yourself; VS Code opens
 | Administrator | `ctx init` | Once, to create the team folder. |
 | Administrator | `ctx onboard` | When someone joins the team, or to answer access requests. |
 | Administrator | `ctx team` | When features, releases, the task tracker, decision owners or approved assistants change. |
-| Every member | `ctx join` | Once per computer, and again after a teammate joins. |
+| Every member | `ctx join` | Once per computer. |
+| Anyone | `ctx status` | To see what a folder needs next: versions, setup and unsaved changes. |
 
 Each command asks plain questions with a short explanation, and changes nothing until you confirm. A person who is not on the team can ask to join with `ctx join`. [Step-by-step setup guide](docs/setup.md)
 
@@ -131,7 +139,8 @@ Members work in chat. They ask Copilot to resume their handoff, capture a meetin
 
 ## Security and privacy
 
-- The kit runs locally. It makes no network calls and collects no telemetry. It reads the team folder and local Git repositories only.
+- The kit runs locally and collects no telemetry. It reads the team folder and local Git repositories only. The one network call is `ctx status` in the team folder: it reads the version number of the latest kit from GitHub (`package.json` on the default branch) and sends nothing about you or your team. Pass `--offline` to skip it. Members' computers never make it: in a personal folder `ctx status` works offline.
+- Every member runs the kit code in the team folder, `.ctx/kit`. Keep `.ctx/` writable for library owners only, as the access checklist says; `ctx doctor` warns when it is writable.
 - Access control comes from your storage. SharePoint permissions decide who can write where. VS Code read-only settings only prevent accidental edits, and on a single computer every folder is writable.
 - Teammates can read everything in your zone, including saved but uncommitted files, Git history and stash. Keep restricted transcripts and personal data out of the synced folder.
 - Each member's work email is stored in their own folder so `ctx join` can verify it. Teammates can read it.
@@ -143,7 +152,6 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 - SharePoint with OneDrive is the only shared storage. A local folder is for trials and training. Google Drive and a Git repository per member are planned: see the [implementation plans](plans/README.md).
 - Write protection between people depends on your SharePoint permissions and must be verified with two accounts. [Pilot guide](docs/pilot.md)
-- Each computer keeps its own map of teammates. Members run `ctx join` again after someone joins.
 - Assistant behavior depends on the client and model. The workflow is verified with GitHub Copilot in VS Code.
 - The command-line interface is in English.
 

@@ -19,6 +19,9 @@ const { git, repo, status } = require('../lib/git');
 const { review, applyReview } = require('../lib/review');
 const { doctor } = require('../lib/doctor');
 const { archiveReport, planArchive, applyChanges, displayChanges } = require('../lib/archive');
+const { findTeams } = require('../lib/discover');
+const { teamKit, compareVersions } = require('../lib/kit');
+const { devicePaths } = require('../lib/workspace');
 
 let parent;
 const fixture = file => path.join(__dirname, '..', 'fixtures', file);
@@ -115,7 +118,9 @@ test('SharePoint join verifies roster, workspace and Git, and offboard retains i
   assert.equal(git(own.zone, ['remote']).stdout, '');
   const workspace = JSON.parse(fs.readFileSync(first.workspace, 'utf8'));
   assert.deepEqual(workspace.folders.map(item => item.name), ['My Context', 'Team']);
-  assert.ok(Object.keys(workspace.settings['files.readonlyInclude']).every(key => key.includes('/ben')));
+  // One rule covers every teammate, including those added later; the owner's own zone stays writable.
+  assert.deepEqual(Object.keys(workspace.settings['files.readonlyInclude']), [path.join(root, 'members').split(path.sep).join('/') + '/**']);
+  assert.ok(Object.keys(workspace.settings['files.readonlyExclude']).every(key => key.includes('/members/anna')));
   assert.equal(workspace.settings['search.exclude']['anna/**'], true);
   const second = applyJoin(own, roster[1], { ...opts, single: true });
   assert.equal(JSON.parse(fs.readFileSync(second.workspace, 'utf8')).folders.length, 1);
@@ -714,7 +719,7 @@ test('archive moves finished records by lifecycle, keeps links and registers, an
 
   const workspace = jsonRead(fs.readFileSync(sample.workspaces.ben, 'utf8'));
   assert.equal(workspace.settings['search.exclude']['archive/**'], true);
-  assert.equal(workspace.settings['search.exclude']['anna/archive/**'], true);
+  assert.equal(workspace.settings['search.exclude']['*/archive/**'], true);
 });
 
 test('a record with status archived moves, and an archived finding that reopens returns to findings', () => {
@@ -849,7 +854,7 @@ test('init asks its questions and creates the team root without config or roster
   const location = sandbox();
   const run = wizard(['init'], location, [
     'Acme Billing', location, '2', 'export, invoices', 'r1', '1', '1,7', 'Internal Assistant', 'y',
-    'Ben Example', 'not-an-email', 'ben@acme.test', 'Product Owner', '', '',
+    'Ben Example', 'not-an-email', 'ben@acme.test', 'Product Owner', '', '', 'n',
   ]);
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stderr, /Enter a work email/);
@@ -1070,4 +1075,200 @@ test('a kit checked out with CRLF line endings and a BOM installs the same files
   const expected = digests(require('../lib/templates').zoneFiles(team, member));
   assert.ok(Object.keys(expected).some(file => file.endsWith('ctx-alignment/SKILL.md')));
   assert.deepEqual(JSON.parse(result.stdout), expected);
+});
+
+function run(args, cwd, env = {}, input) {
+  return spawnSync(process.execPath, [binary, ...args], { cwd, encoding: 'utf8', input, env: { ...process.env, ...env } });
+}
+
+test('a teammate the administrator adds is approved and read-only without a new join', () => {
+  const { root, location } = localTeam();
+  const state = path.join(location, 'device');
+  const anna = ownZone(path.join(root, 'members', 'anna'));
+  const roster = rosterFrom(readInput(fixture('local-team.json')));
+  const joined = applyJoin(anna, roster.find(item => item.handle === 'anna'), { state, probeEditor: false });
+  const before = fs.readFileSync(joined.workspace, 'utf8');
+  const manifest = manifestAt(root);
+  applyMember(root, manifest, planMember(root, manifest, { handle: 'mia', display_name: 'Mia Example', roles: ['QA'], email: 'mia@example.test' }));
+  const current = ownZone(anna.zone);
+  // Search covers the new teammate at once, and the map that agents read is brought up to date.
+  assert.ok(search(current, { state, terms: ['export'] }).coverage.some(item => item.handle === 'mia'));
+  assert.equal(JSON.parse(fs.readFileSync(joined.map, 'utf8')).peers.mia, path.join(root, 'members', 'mia'));
+  // The workspace did not need to change: its read-only rule already covers members/mia.
+  assert.equal(fs.readFileSync(joined.workspace, 'utf8'), before);
+  assert.ok(Object.keys(JSON.parse(before).settings['files.readonlyInclude'])[0].endsWith('/members/**'));
+  // A member who chose their peers with --peer keeps that choice.
+  applyJoin(current, roster.find(item => item.handle === 'anna'), { state, allowed: ['ben'], probeEditor: false });
+  const again = manifestAt(root);
+  applyMember(root, again, planMember(root, again, { handle: 'max', display_name: 'Max Example', roles: ['QA'], email: 'max@example.test' }));
+  assert.deepEqual(search(ownZone(anna.zone), { state, terms: ['export'] }).coverage.map(item => item.handle), ['anna', 'ben']);
+});
+
+test('join accepts the OneDrive check with Enter', () => {
+  const location = sandbox();
+  const synced = path.join(location, 'market-data');
+  fs.mkdirSync(synced);
+  const config = readInput(fixture('sharepoint.example.json'));
+  applyInit(planInit({ name: 'Market Data', parent: synced, config, roster: rosterFrom(readInput(fixture('local-team.json'))) }));
+  const zone = path.join(synced, 'members', 'anna');
+  const result = wizard(['join'], zone, ['', '', ''], path.join(location, 'device'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Is OneDrive set up like this\? \[Y\/n\]/);
+  assert.doesNotMatch(result.stdout, /Fix OneDrive first/);
+  assert.equal(git(zone, ['config', 'user.email']).stdout.trim(), 'anna@example.test');
+});
+
+test('init connects the person who added themselves, and only them', () => {
+  const location = sandbox();
+  const state = path.join(location, 'device');
+  const answers = ['Acme Billing', location, '2', '', '', '4', '1', 'y', 'Ben Example', 'ben@acme.test', 'Product Owner', '', ''];
+  const connected = wizard(['init'], location, [...answers, '', '', ''], state);
+  assert.equal(connected.status, 0, connected.stderr);
+  assert.match(connected.stdout, /┌─ Connect yourself ─/);
+  assert.doesNotMatch(connected.stdout, /Connect Ben Example: cd/);
+  assert.match(connected.stdout, /Resume my context for ben/);
+  const zone = path.join(location, 'acme-billing', 'members', 'ben');
+  assert.equal(git(zone, ['config', 'user.email']).stdout.trim(), 'ben@acme.test');
+  assert.equal(status(zone).length, 0);
+  // An administrator who is not a member is not asked.
+  const admin = wizard(['init'], location, ['Admin Only', location, '2', '', '', '4', '1', 'n', ''], state);
+  assert.equal(admin.status, 0, admin.stderr);
+  assert.doesNotMatch(admin.stdout, /Connect yourself/);
+  // Scripts connect with --join.
+  const scripted = run(['init', '--name', 'Scripted', '--parent', location, '--provider', 'local', '--display-name', 'Ann Script',
+    '--email', 'ann@acme.test', '--role', 'QA', '--join', '--yes'], location, { CTX_STATE_DIR: state });
+  assert.equal(scripted.status, 0, scripted.stderr);
+  assert.equal(git(path.join(location, 'scripted', 'members', 'ann'), ['config', 'user.email']).stdout.trim(), 'ann@acme.test');
+});
+
+test('join finds the team in the synced folders when run outside it', () => {
+  const sync = path.join(sandbox(), 'OneDrive-Contoso');
+  const library = path.join(sync, 'Team - Documents');
+  fs.mkdirSync(library, { recursive: true });
+  const config = readInput(fixture('local-team.json'));
+  applyInit(planInit({ name: 'Found Team', parent: library, config, roster: rosterFrom(config) }));
+  const elsewhere = sandbox();
+  const env = { CTX_DISCOVERY_ROOTS: sync };
+  assert.deepEqual(findTeams({ locations: [sync] }).map(item => item.name), ['Found Team']);
+  const joined = wizard(['join'], elsewhere, ['', '2', '', ''], path.join(elsewhere, 'device'), env);
+  assert.equal(joined.status, 0, joined.stderr);
+  assert.match(joined.stdout, /┌─ Team found ─[^]*Found "Found Team"/);
+  assert.equal(git(path.join(library, 'found-team', 'members', 'anna'), ['config', 'user.email']).stdout.trim(), 'anna@example.test');
+  // Without a terminal nothing is picked, but the error names the team.
+  const scripted = run(['join'], elsewhere, env);
+  assert.match(scripted.stderr, /Teams on this computer: Found Team \(/);
+  // Several teams are offered as a list.
+  applyInit(planInit({ name: 'Second Team', parent: library, config, roster: rosterFrom(config) }));
+  const listed = wizard(['join', '--request'], elsewhere, ['2', 'Olena Example', 'olena@example.test', 'Designer', '', ''], path.join(elsewhere, 'device'), env);
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.match(listed.stdout, /Which team do you want to join\?\n  1\) Found Team[^]*2\) Second Team/);
+  assert.ok(fs.existsSync(path.join(library, 'second-team', 'requests', 'olena.json')));
+});
+
+// Pretend the administrator published a newer kit: rewrite the team copy's version and index.
+function publishFakeKit(root, next) {
+  const dir = path.join(root, '.ctx', 'kit');
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ ...pkg, version: next }, null, 2) + '\n');
+  const index = JSON.parse(fs.readFileSync(path.join(dir, 'kit.json'), 'utf8'));
+  index.version = next;
+  for (const file of Object.keys(index.files)) index.files[file] = digest(fs.readFileSync(path.join(dir, file)));
+  fs.writeFileSync(path.join(dir, 'kit.json'), JSON.stringify(index, null, 2) + '\n');
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify({ ...manifest, template_version: next }, null, 2) + '\n');
+}
+
+test('the administrator publishes one upgrade and each zone applies it before other work', () => {
+  const { root, location } = localTeam();
+  const state = path.join(location, 'device');
+  const env = { CTX_STATE_DIR: state };
+  assert.equal(teamKit(root).ok, true);
+  assert.equal(teamKit(root).version, require('../package.json').version);
+  const zone = path.join(root, 'members', 'anna');
+  assert.equal(run(['join', '--initial-commit', '--yes'], zone, env).status, 0);
+  const json = (args, cwd = zone) => {
+    const result = run([...args, '--json'], cwd, env);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.equal(json(['status']).required_action, 'none');
+
+  publishFakeKit(root, '9.9.9');
+  // Until OneDrive delivers the whole copy, the zone waits.
+  const index = path.join(root, '.ctx', 'kit', 'lib', 'status.js');
+  const intact = fs.readFileSync(index);
+  fs.appendFileSync(index, '// partial\n');
+  assert.equal(json(['status']).required_action, 'wait_for_sync');
+  assert.match(run(['search', 'export'], zone, env).stderr, /Wait until OneDrive shows Up to date/);
+  fs.writeFileSync(index, intact);
+
+  // The member's ctx runs the team copy, which reports the upgrade and blocks other work until it is done.
+  const due = json(['status']);
+  assert.equal(due.kit.running, '9.9.9');
+  assert.equal(due.kit.from, 'team copy');
+  assert.equal(due.required_action, 'upgrade');
+  assert.match(run(['search', 'export'], zone, env).stderr, /Run ctx upgrade first/);
+  const workspace = devicePaths(root, manifestAt(root), 'anna', state).workspace;
+  fs.rmSync(workspace);
+  assert.match(run(['upgrade'], zone, env).stdout, /Preview only/);
+  const applied = run(['upgrade', '--yes', '--commit'], zone, env);
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.match(applied.stdout, /Saved the update as its own commit/);
+  assert.equal(git(zone, ['log', '-1', '--format=%s']).stdout.trim(), 'Upgrade kit templates to 9.9.9');
+  assert.equal(status(zone).length, 0);
+  assert.ok(fs.existsSync(workspace));
+  assert.match(fs.readFileSync(path.join(zone, 'AGENTS.md'), 'utf8'), /ctx:managed:begin v=9\.9\.9/);
+  assert.equal(json(['status']).required_action, 'none');
+  assert.equal(run(['search', 'export'], zone, env).status, 0);
+
+  // In the team folder the administrator sees who has upgraded, and this computer's kit is older than the team's.
+  const team = json(['status', '--offline'], root);
+  assert.equal(team.view, 'team');
+  assert.equal(team.required_action, 'update_kit');
+  assert.deepEqual(team.members.filter(item => !item.current).map(item => item.handle), ['ben']);
+});
+
+test('ctx upgrade --team publishes the installed kit to the manifest and the team copy', () => {
+  const { root } = localTeam();
+  const current = require('../package.json').version;
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify({ ...manifest, template_version: '1.0.0-alpha.1' }, null, 2) + '\n');
+  fs.rmSync(path.join(root, '.ctx'), { recursive: true });
+  const offline = run(['status', '--offline', '--json'], root);
+  assert.equal(JSON.parse(offline.stdout).required_action, 'upgrade_team');
+  assert.match(run(['upgrade', '--team'], root).stdout, /Preview only/);
+  const published = run(['upgrade', '--team', '--yes'], root);
+  assert.equal(published.status, 0, published.stderr);
+  assert.equal(manifestAt(root).template_version, current);
+  assert.equal(teamKit(root).version, current);
+  assert.equal(JSON.parse(run(['status', '--offline', '--json'], root).stdout).required_action, 'none');
+  assert.match(run(['upgrade', '--team', '--yes'], root).stdout, /are at /);
+  assert.ok(compareVersions('1.0.0', '1.0.0-beta.2') > 0 && compareVersions('1.0.0-beta.10', '1.0.0-beta.2') > 0 &&
+    compareVersions('1.2.0', '1.10.0') < 0 && compareVersions(current, current) === 0);
+});
+
+test('ctx status in the team folder compares the installed kit with the latest release', async () => {
+  const { root } = localTeam();
+  const http = require('node:http');
+  const { execFile } = require('node:child_process');
+  const server = http.createServer((request, response) => {
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ version: '99.0.0' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/package.json';
+    const output = await new Promise((resolve, reject) => execFile(process.execPath, [binary, 'status', '--json'],
+      { cwd: root, env: { ...process.env, CTX_LATEST_URL: url } }, (error, stdout, stderr) => error ? reject(new Error(stderr)) : resolve(stdout)));
+    const report = JSON.parse(output);
+    assert.equal(report.kit.latest, '99.0.0');
+    assert.equal(report.required_action, 'update_kit');
+    assert.equal(report.next, 'npm install -g github:yonchul/team-context-kit');
+  } finally {
+    server.close();
+  }
+  // A failed check is reported, not fatal.
+  const unreachable = run(['status', '--json'], root, { CTX_LATEST_URL: 'http://127.0.0.1:9/none' });
+  assert.equal(unreachable.status, 0, unreachable.stderr);
+  assert.equal(JSON.parse(unreachable.stdout).kit.latest, null);
 });

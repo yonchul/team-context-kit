@@ -14,7 +14,9 @@ const {
   applyJoin, planUpgrade, showDiff, applyUpgrade, offboardPlan, applyOffboard, assertManifestUnchanged,
 } = require('../lib/lifecycle');
 const { version } = require('../lib/templates');
-const { devicePaths } = require('../lib/workspace');
+const { devicePaths, refreshWorkspace, approvedPeers } = require('../lib/workspace');
+const { git, status } = require('../lib/git');
+const { installKit, teamKit, kitBinary, compareVersions, runningFromTeam, zoneState } = require('../lib/kit');
 const { checkZone, printCheck } = require('../lib/check');
 const { doctor } = require('../lib/doctor');
 const { alignment, search } = require('../lib/alignment');
@@ -27,6 +29,8 @@ const {
   splitList, planTeamSettings, applyTeamSettings,
 } = require('../lib/onboarding');
 const { select, multiSelect, frame } = require('../lib/select');
+const { findTeams } = require('../lib/discover');
+const { memberStatus, teamStatus } = require('../lib/status');
 
 const usage = `team-context-kit ${version}
 
@@ -35,11 +39,12 @@ Set up a team (each command asks its questions; every question also has a flag)
   ctx onboard   Add teammates one by one and answer access requests
   ctx team      Add glossary keys, decision owners and approved AI assistants
   ctx join      Connect yourself: pick your name, or ask to join
+  ctx status    What this folder needs next: versions, joined, pending changes
 
   ctx init [--name NAME --parent DIR --provider local|sharepoint --library-url URL --tenant TENANT]
            [--feature KEY... --release KEY... --work-item-format azure-devops|jira|github --ai-client NAME...]
            [--display-name NAME --email EMAIL --role ROLE... --handle HANDLE]
-           [--config FILE --roster FILE] [--folder-slug SLUG] [--library-root] [--json] [--yes]
+           [--config FILE --roster FILE] [--folder-slug SLUG] [--library-root] [--join] [--json] [--yes]
   ctx onboard [--root DIR] [--display-name NAME --email EMAIL --role ROLE... --handle HANDLE]
               [--approve HANDLE... --decline HANDLE...] [--member FILE] [--json] [--yes]
   ctx team [--root DIR] [--feature KEY... --release KEY... --work-item-format FORMAT... --ai-client NAME...]
@@ -52,11 +57,15 @@ Administration
   ctx member add --member FILE [--root DIR] [--yes]   (same as ctx onboard --member FILE)
   ctx workspace-path [--handle HANDLE --root DIR --state DIR]
   ctx doctor [--root DIR --handle HANDLE --sync-status STATUS --reference FILE --require-cloud]
-  ctx upgrade [--root DIR --handle HANDLE] [--team] [--replace-checker] [--yes]
+  ctx upgrade --team [--root DIR] [--yes]      publish the installed kit to the team
+  ctx upgrade [--root DIR --handle HANDLE] [--replace-checker] [--commit] [--yes]
   ctx migrate-json --legacy-parser FILE [--team --root DIR | --root DIR --handle HANDLE] [--yes]
   ctx migrate-json --legacy-parser FILE --input FILE
   ctx offboard --handle HANDLE --successor HANDLE [--root DIR]
                [--confirm-handoff --confirm-revocation --yes]
+
+From your zone or the team folder
+  ctx status [--root DIR --handle HANDLE --state DIR] [--offline] [--json]
 
 From your zone
   ctx check
@@ -83,9 +92,12 @@ const strings = [
 const booleans = [
   'yes', 'library-root', 'single-root', 'initial-commit', 'team', 'require-cloud',
   'confirm-handoff', 'confirm-revocation', 'help', 'version', 'restore', 'replace-checker', 'json', 'request', 'open',
+  'join', 'offline', 'commit',
 ];
 const multiple = ['peer', 'term', 'path', 'id', 'role', 'feature', 'release', 'work-item', 'work-item-format', 'ai-client', 'approve', 'decline'];
-const { values: options, positionals: args } = parseCli();
+// Members run the kit version the administrator published in <team>/.ctx/kit, not whatever is installed.
+const delegated = delegateToTeamKit();
+const { values: options, positionals: args } = delegated ? { values: {}, positionals: [] } : parseCli();
 // CTX_INTERACTIVE=1 answers the questions from piped input, for scripted runs and tests.
 const interactive = process.env.CTX_INTERACTIVE === '1' || Boolean(process.stdin.isTTY && process.stdout.isTTY);
 let prompt;
@@ -105,6 +117,52 @@ function parseCli() {
     console.error(error.message + '. Use ctx --help.');
     process.exit(1);
   }
+}
+
+// When this computer's kit differs from the team's, run the team copy with the same arguments.
+// The administrator's own publishing and the team view of ctx status keep the installed kit.
+function delegateToTeamKit() {
+  if (process.env.CTX_TEAM_KIT === '0') return false;
+  let parsed;
+  try {
+    parsed = parseArgs({ strict: false, allowPositionals: true, options: { root: { type: 'string' }, handle: { type: 'string' } } });
+  } catch {
+    return false;
+  }
+  const { values, positionals: [command] } = parsed;
+  if (!command || values.version || values.help || ['init', 'demo'].includes(command)) return false;
+  if (command === 'upgrade' && values.team) return false;
+  let root;
+  let manifest;
+  try {
+    root = teamRoot(path.resolve(typeof values.root === 'string' ? values.root : process.cwd()));
+    manifest = manifestAt(root);
+  } catch {
+    return false;
+  }
+  if (command === 'status' && typeof values.handle !== 'string' &&
+      path.relative(root, fs.realpathSync(process.cwd())).split(path.sep)[0] !== 'members') return false;
+  if (runningFromTeam(root) || manifest.template_version === version) return false;
+  const kit = teamKit(root);
+  if (!kit.ok || kit.version !== manifest.template_version) return false;
+  const result = spawnSync(process.execPath, [kitBinary(root), ...process.argv.slice(2)], {
+    stdio: 'inherit', env: { ...process.env, CTX_TEAM_KIT: '0' },
+  });
+  process.exitCode = result.status ?? 1;
+  return true;
+}
+
+// Work in a zone waits until its templates match the team. ctx status says what to do.
+function upgradeState(context) {
+  const identity = zoneIdentity(context.zone);
+  if (!identity) return { action: 'none' };
+  return zoneState({ zoneVersion: identity.template_version, teamVersion: context.manifest.template_version, kit: teamKit(context.root) });
+}
+
+function assertZoneCurrent(context) {
+  const state = upgradeState(context);
+  if (state.action === 'none') return;
+  throw new Error(state.reason + (state.action === 'upgrade' ? ' Run ctx upgrade first.' : ''));
 }
 
 function required(value, label) {
@@ -196,6 +254,10 @@ const notes = {
     'The VS Code workspace shows your folder, which you edit, and your teammates\' folders, which are read-only.',
     'VS Code opens when it is ready.']],
   commit: ['First commit', ['Saves the starter files as the first version of your notes.', 'Recommended: later changes are compared with it.']],
+  connect: ['Connect yourself', ['Sets up Git and your VS Code workspace for your own folder now.', 'The same as running ctx join in your folder later.']],
+  teams: ['Teams on this computer', ['Found in the folders OneDrive syncs.', 'Pick another folder if yours is not listed.']],
+  teamPath: ['Team folder', ['The folder with manifest.json that OneDrive synced from the team library.',
+    'On a Mac, drag the folder from Finder into this window to paste its path.']],
   settings: ['Team settings', ['Features and releases tag notes. A task tracker lets notes link to tasks.',
     'Decision owners say who approves what. Assistants go into TEAM.md.']],
   scope: ['Decision topic', ['A short key for an area of decisions.', 'Example: export-r1']],
@@ -441,6 +503,7 @@ async function init() {
   const roster = options.roster ? rosterFrom(readInput(options.roster)) : config?.members && rosterFrom(config);
   // Without a config, try the existing team first: a repeated init only fills missing files and needs no answers.
   let settings = config ? { config, roster } : undefined;
+  let self;
   let slug = options['folder-slug'];
   let plan;
   for (;;) {
@@ -450,6 +513,8 @@ async function init() {
     } catch (error) {
       if (!settings && /storage settings/.test(error.message)) {
         settings = await newTeam(parent);
+        // The person running init gave their own details: offer to connect them right after.
+        self = settings.roster?.[0]?.handle;
         continue;
       }
       if (!interactive || !/slug|occupied|already owns/.test(error.message)) throw error;
@@ -479,17 +544,24 @@ async function init() {
   if (!await approved(created ? 'Create the team folder?' : 'Add the missing files?', true)) return;
   applyInit(plan);
   console.log('\nBootstrap complete: ' + plan.root);
-  console.log('Next steps:');
+  const own = self && plan.groups.find(group => group.member.handle === self);
+  if (own && !options.join) hint('connect');
+  const connect = Boolean(own) && (options.join || await confirm('Connect yourself on this computer now?', true));
+  console.log('\nNext steps:');
   let step = 1;
   if (manifest.storage.provider === 'sharepoint') {
     console.log(step++ + '. Set the SharePoint permissions:');
     for (const line of accessChecklist()) console.log('   - ' + line);
   }
   console.log(step++ + '. Add teammates: cd "' + plan.root + '" && ctx onboard');
-  for (const { member, zone } of plan.groups.filter(group => group.account)) {
+  for (const { member, zone } of plan.groups.filter(group => group.account && !(connect && group === own))) {
     console.log(step++ + '. Connect ' + member.display_name + ': cd "' + zone + '" && ctx join');
   }
   console.log(step + '. Add decision owners and glossary keys at any time: ctx team');
+  if (!connect) return;
+  options.root = plan.root;
+  options.handle = own.member.handle;
+  await join();
 }
 
 function contextFromOptions() {
@@ -502,15 +574,34 @@ function contextFromOptions() {
   return { root, manifest, member, zone: zonePath(root, memberRelative(member)) };
 }
 
+// Outside a team folder, look for teams in the folders OneDrive syncs, so nobody has to find and type a path.
+async function locateTeam(error) {
+  const teams = findTeams();
+  if (!interactive) {
+    if (!teams.length) throw error;
+    throw new Error(error.message + ' Teams on this computer: ' + teams.map(item => item.name + ' (' + item.root + ')').join(', '));
+  }
+  if (teams.length === 1) {
+    show('Team found', ['Found "' + teams[0].name + '" in the folders OneDrive syncs:', teams[0].root]);
+    if (await confirm('Is this your team?', true)) return teams[0].root;
+  } else if (teams.length > 1) {
+    const choice = await choose('Which team do you want to join?', [
+      ...teams.map(item => ({ label: item.name + ' (' + item.root + ')', value: item.root })),
+      { label: 'Another folder…', value: null },
+    ], 'teams');
+    if (choice) return choice;
+  }
+  return askValid('Path to the team folder:', {
+    flag: '--root', help: 'teamPath', parse: text => teamRoot(path.resolve(expandHome(required(text.trim(), 'a folder')))),
+  });
+}
+
 async function join() {
   if (!options.root) {
     try {
       teamRoot(process.cwd());
     } catch (error) {
-      if (!interactive) throw error;
-      options.root = await askValid('Path to the team folder:', {
-        flag: '--root', parse: text => teamRoot(path.resolve(expandHome(required(text.trim(), 'a folder')))),
-      });
+      options.root = await locateTeam(error);
     }
   }
   const root = teamRoot(path.resolve(options.root ?? process.cwd()));
@@ -546,7 +637,7 @@ async function join() {
       'Signed in as: ' + entry.email, 'Organization: ' + manifest.storage.tenant,
       'Your folder ' + zoneInLibrary(manifest, member.handle) + ' is set to "Always keep on this device" and shows Up to date.',
     ]);
-    if (!await confirm('Is OneDrive set up like this?')) {
+    if (!await confirm('Is OneDrive set up like this?', true)) {
       console.log('Fix OneDrive first, then run ctx join again.');
       return;
     }
@@ -819,15 +910,127 @@ async function administer(command) {
       console.log('Archived at ' + plan.to + '. Verify access and versions at the new cloud address.');
     }
   } else {
-    if (manifest.template_version === version) { console.log('Team manifest already targets ' + version); return; }
-    const file = zonePath(root, 'manifest.json');
-    const next = { ...manifest, template_version: version };
-    showDiff([{ relative: 'manifest.json', before: jsonWrite(manifest), after: jsonWrite(next) }]);
-    if (await approved('Publish the kit version in the team manifest?')) {
-      assertManifestUnchanged(root, manifest);
-      atomicWrite(file, jsonWrite(next));
-    }
+    await publishKit(root, manifest);
   }
+}
+
+// One upgrade for the whole team: the manifest names the kit version and .ctx/kit holds its code.
+// Each member's agent sees the new version at the start of the next session and upgrades that zone.
+async function publishKit(root, manifest) {
+  if (compareVersions(version, manifest.template_version) < 0) {
+    throw new Error('This computer has kit ' + version + ' and the team uses ' + manifest.template_version + '. Install the newer kit first: npm install -g github:yonchul/team-context-kit');
+  }
+  const kit = teamKit(root);
+  const publish = manifest.template_version !== version;
+  const copy = !kit.ok || kit.version !== version;
+  if (!publish && !copy) {
+    console.log('The team manifest and the team copy in .ctx/kit are at ' + version + '.');
+    return;
+  }
+  const next = { ...manifest, template_version: version };
+  if (publish) showDiff([{ relative: 'manifest.json', before: jsonWrite(manifest), after: jsonWrite(next) }]);
+  console.log('Team version: ' + manifest.template_version + (publish ? ' -> ' + version : ''));
+  console.log('Team copy:    ' + (kit.ok ? kit.version : kit.problem) + ' -> ' + version + ' in ' + path.join(root, '.ctx', 'kit'));
+  if (!await approved('Publish kit ' + version + ' to the team?', true)) return;
+  assertManifestUnchanged(root, manifest);
+  installKit(root);
+  if (publish) atomicWrite(zonePath(root, 'manifest.json'), jsonWrite(next));
+  console.log('Published kit ' + version + '. Members get it through OneDrive. Their agent runs ctx upgrade at the start of the next session.');
+  console.log('Follow the rollout with ctx status in the team folder.');
+}
+
+async function upgradeZone(context) {
+  const plan = planUpgrade(context, { replaceChecker: options['replace-checker'] });
+  showDiff([...plan.changes, ...plan.conflicts.filter(item => item.installed).map(item => ({
+    relative: item.file, before: item.installed, after: item.replacement,
+  }))]);
+  for (const conflict of plan.conflicts) console.error(conflict.file + ': ' + conflict.reason);
+  if (plan.conflicts.length) {
+    console.error('Nothing was changed. Show these conflicts to the zone owner and decide with them.');
+    process.exitCode = 1;
+    return;
+  }
+  if (!plan.changes.length) {
+    refreshWorkspace(context, options.state);
+    console.log('Managed blocks are current at ' + plan.version);
+    return;
+  }
+  if (!await approved('Apply the managed block update?', true)) return;
+  const paths = plan.changes.map(change => change.relative);
+  let edited = [];
+  let tracked = true;
+  try {
+    edited = status(context.zone).map(item => item.path).filter(file => paths.includes(file));
+  } catch {
+    tracked = false;
+  }
+  applyUpgrade(plan);
+  refreshWorkspace(context, options.state);
+  const target = zoneIdentity(context.zone).template_version;
+  console.log('Updated to kit ' + target + ': ' + paths.join(', '));
+  if (!tracked) return;
+  if (edited.length) {
+    console.log('These files also had unsaved edits: ' + edited.join(', ') + '. Review them in Source Control and commit the update on its own.');
+    return;
+  }
+  // The update goes into history as its own commit, apart from the owner's notes.
+  if (options.commit || await confirm('Save the update as its own commit?', true)) {
+    git(context.zone, ['add', '--', ...paths]);
+    git(context.zone, ['commit', '--only', '-m', 'Upgrade kit templates to ' + target, '--', ...paths]);
+    console.log('Saved the update as its own commit.');
+  } else {
+    console.log('Commit the updated files on their own before other changes.');
+  }
+}
+
+function printStatus(report) {
+  if (options.json) return print(report);
+  const lines = [];
+  if (report.view === 'none') {
+    lines.push('Not in a team folder.');
+    for (const team of report.teams) lines.push('Team on this computer: ' + team.name + ' (' + team.root + ')');
+  } else {
+    lines.push('Team:      ' + report.team.name + ' (' + report.team.root + ')');
+    lines.push('Kit:       ' + report.kit.running + ' from ' + report.kit.from + '; team version ' + report.team.version +
+      '; team copy ' + (report.kit.team_copy ?? report.kit.team_copy_problem) +
+      (report.view === 'team' ? '; latest ' + (report.kit.latest ?? 'unknown (' + report.kit.latest_problem + ')') : ''));
+  }
+  if (report.view === 'member') {
+    const { member } = report;
+    lines.push('Member:    ' + member.handle + ', zone ' + (member.zone_version ?? 'unknown') + (member.joined_on_device ? ', joined on this computer' : ', not joined on this computer'));
+    lines.push('Changes:   ' + (member.pending_changes === null ? member.git : member.pending_changes + ' unsaved'));
+    lines.push('Teammates: ' + (member.peers.join(', ') || 'none'));
+  }
+  if (report.view === 'team') {
+    const behind = report.members.filter(item => !item.current);
+    lines.push('Members:   ' + report.members.length + (behind.length ? '; waiting to upgrade: ' + behind.map(item => item.handle + ' (' + (item.zone_version ?? 'unknown') + ')').join(', ') : '; all zones current'));
+    if (report.requests) lines.push('Requests:  ' + report.requests + ' waiting: ctx onboard');
+  }
+  console.log(lines.join('\n'));
+  show('Next step', report.required_action === 'none' ? ['Nothing to do.'] : [report.reason, ...(report.next ? ['Run: ' + report.next] : [])].filter(Boolean));
+}
+
+async function statusCommand() {
+  if (options.root || options.handle) {
+    try {
+      const context = contextFromOptions();
+      return printStatus(memberStatus(context, { state: options.state }));
+    } catch (error) {
+      if (options.handle) throw error;
+    }
+  } else {
+    try {
+      return printStatus(memberStatus(ownZone(process.cwd()), { state: options.state }));
+    } catch { /* not in a zone */ }
+  }
+  let root;
+  try {
+    root = teamRoot(path.resolve(options.root ?? process.cwd()));
+  } catch {
+    const teams = findTeams();
+    return printStatus({ view: 'none', teams, required_action: 'join', reason: teams.length ? 'Connect to your team.' : 'No team folder found on this computer.', next: 'ctx join' });
+  }
+  return printStatus(await teamStatus(root, { offline: options.offline }));
 }
 
 async function migrateJson() {
@@ -876,6 +1079,7 @@ async function main() {
   if (command === 'onboard' || command === 'member' && subcommand === 'add') return onboard();
   if (command === 'team') return team();
   if (command === 'offboard' || command === 'upgrade' && options.team) return administer(command);
+  if (command === 'status') return statusCommand();
   if (command === 'demo') {
     return print(require('../lib/demo').demo({ parent: options.parent, state: options.state }));
   }
@@ -883,7 +1087,10 @@ async function main() {
     throw new Error('Unknown command. Use ctx --help.');
   }
   const context = contextFromOptions();
+  if (['search', 'alignment', 'finding', 'new-id', 'archive'].includes(command)) assertZoneCurrent(context);
   if (command === 'workspace-path') {
+    // Reading the map brings its teammate list up to date with the manifest.
+    try { approvedPeers(context, options.state); } catch { /* reported by the commands that use it */ }
     console.log(devicePaths(context.root, context.manifest, context.member.handle, options.state).map);
   } else if (command === 'check') {
     process.exitCode = printCheck(checkZone(context));
@@ -892,14 +1099,7 @@ async function main() {
     for (const item of result.messages) console.log(item.level + ' [' + item.area + '] ' + item.detail);
     process.exitCode = result.ok ? 0 : 1;
   } else if (command === 'upgrade') {
-    const plan = planUpgrade(context, { replaceChecker: options['replace-checker'] });
-    showDiff([...plan.changes, ...plan.conflicts.filter(item => item.installed).map(item => ({
-      relative: item.file, before: item.installed, after: item.replacement,
-    }))]);
-    for (const conflict of plan.conflicts) console.error(conflict.file + ': ' + conflict.reason);
-    if (plan.conflicts.length) { process.exitCode = 1; return; }
-    if (!plan.changes.length) { console.log('Managed blocks are current at ' + plan.version); return; }
-    if (await approved('Apply the managed block update?')) applyUpgrade(plan);
+    await upgradeZone(context);
   } else if (command === 'new-id') {
     console.log(newId(context.zone, subcommand, options.date));
   } else if (command === 'search') {
@@ -946,7 +1146,7 @@ async function main() {
   }
 }
 
-main().catch(error => {
+if (!delegated) main().catch(error => {
   console.error('ctx: ' + error.message);
   process.exitCode = 1;
 }).finally(() => prompt?.close());
