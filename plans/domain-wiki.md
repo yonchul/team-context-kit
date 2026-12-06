@@ -42,7 +42,7 @@ Decisions 1 to 8 were made by the project owner on 2026-12-06. The rest are desi
 
 1. **Several curators, on a list the administrator keeps.** The first curator is the administrator who created the context. They add others over time, for example a Business Analyst. Usually the person who brings a document also processes it.
 2. **One context, one wiki,** however many customers the team works for.
-3. **Any input format:** PDF, Word, Excel, PowerPoint, Markdown and others. The output is always Markdown pages in the LLM Wiki style.
+3. **Any input format:** PDF, Word, Excel, PowerPoint, Markdown and others. The agents read them with their own tools; the kit has no extraction command. The output is always Markdown pages in the LLM Wiki style.
 4. **Documents shared with the team in its corporate storage may be used.** The kit does not check licenses. Purchased standards can be licensed to one person, and corporate storage does not change that, so the docs say it in one sentence.
 5. **No general model knowledge in the wiki.** Every statement has a source. In chat the agent may add what it knows, labeled "not from the wiki".
 6. **English by default.** Sources may be in any language. The administrator can set another language and extra rules when the wiki is created. The glossary keeps original terms, and quotations stay in the source language.
@@ -57,7 +57,7 @@ Decisions 1 to 8 were made by the project owner on 2026-12-06. The rest are desi
 
 | # | Question | Why it matters |
 | --- | --- | --- |
-| Q1 | Can the team's assistant (VS Code with GitHub Copilot first) read PDF, DOCX, XLSX and PPTX from the workspace on a managed laptop? Are scripts or extensions allowed there? | Decides how much of FR6 is needed. The [VS Code docs](https://code.visualstudio.com/docs/agents/reference/workspace-context) say binary files such as PDFs are not indexed; built-in reading is unconfirmed. |
+| Q1 | Which tools does the team's assistant (VS Code with GitHub Copilot first) use to read PDF, DOCX, XLSX and PPTX on a managed laptop, and does IT allow them? | FR6 relies on them, and the setup guide names the ones that work. The [VS Code docs](https://code.visualstudio.com/docs/agents/reference/workspace-context) say binary files such as PDFs are not indexed; built-in reading is unconfirmed. |
 | Q2 | Is the team's Confluence Cloud or Data Center? Does IT allow the [Atlassian MCP server](https://github.com/atlassian/atlassian-mcp-server) and the [Azure DevOps MCP server](https://devblogs.microsoft.com/devops/azure-devops-mcp-server-april-update/)? | FR7. The Atlassian server is described for Cloud; no Data Center support was found. |
 | Q3 | Do two curators on two computers see the turn file soon enough, and what does OneDrive do when both start within a minute? | Decision 9. |
 | Q4 | Does a local Git directory with `knowledge/` as its work tree behave with OneDrive files that are online-only? | Decision 10. |
@@ -73,7 +73,7 @@ Decisions 1 to 8 were made by the project owner on 2026-12-06. The rest are desi
 - **FR3. Permissions.** For SharePoint the commands print the steps: project group Read on `knowledge/`, Contribute on `knowledge/inbox/`, and Contribute on `knowledge/` for each curator. Removing a curator prints the grant to remove. With `local` storage nothing is printed.
 - **FR4. Submit.** The `ctx-wiki-submit` skill takes a file or a link from any member and writes the file and a short request to `knowledge/inbox/`: title, origin, source class, why the team needs it, what it replaces, and any limit on who may see it. Corrections to a page and useful answers worth keeping use the same request. A curator may process their own document without a request.
 - **FR5. Session.** `ctx wiki start` refuses a member who is not a curator, refuses while another curator's turn is open, then writes the turn file and records the current state in the local history. `ctx wiki finish` runs the check, looks for conflict copies, rebuilds `index.md`, shows the diff and, after approval, adds a line to `log.md` and closes the turn. `ctx wiki start --take-over` replaces a turn older than eight hours, after confirmation.
-- **FR6. Read files.** The agent reads a file directly when it can. `ctx wiki extract FILE` turns DOCX, XLSX and PPTX into Markdown with Node.js built-ins; these formats are ZIP archives of XML. For XLSX it keeps values **and formulas**, because a KPI document is about the calculation. For PDF the skill tries, in order: the assistant's own reading, a tool the team's IT allows, and opening the PDF in Word and saving it as DOCX. Lost tables, images and unread sections go into the source's `coverage`.
+- **FR6. Read files.** The curator's agent extracts the text with its own tools and skills and saves it as `source.md`. The kit ships no converter. For spreadsheets the agent keeps values **and formulas**, because a KPI document is about the calculation. Lost tables, images and unread sections go into the source's `coverage`. When the agent cannot open a file, it says so and asks for another format, such as a PDF saved as DOCX or text.
 - **FR7. Read links.** The agent reads Confluence and Azure DevOps wiki pages through an approved MCP server with the curator's own permissions, and public pages with the assistant's web tool. Without access, the person exports the page and the source keeps the link. The source records the URL, the page version when there is one, and the read date. Before `compiled`, the agent asks whether the whole team may see the text, because the original page may have fewer readers. If not, it uses `link`, with a description the curator approves.
 - **FR8. Boundary.** During ingest the agent applies Decision 7 with the table in **Design**. It drafts the corporate page and names the space. The person publishes it (Q5), and the source becomes a link.
 - **FR9. Compile.** The `ctx-wiki-ingest` skill: find duplicates and earlier versions, read the source, discuss the main points and contradictions with the curator, then make the smallest set of page edits. A new version of a source sets `supersedes`, and pages that cite the old one are listed for review. Long documents are processed by section, with progress in `coverage`.
@@ -90,7 +90,6 @@ Decisions 1 to 8 were made by the project owner on 2026-12-06. The rest are desi
 
 - No npm dependencies. `ctx` makes no new network calls; links are read by the assistant. `schema_version` stays `1`.
 - Teams without a wiki see no change: no new folder, skill or question outside `ctx init`.
-- `ctx wiki extract` treats files as untrusted: limits on entry count and unpacked size, no archive entry written to disk, no external XML entities.
 - Paths under `knowledge/` follow the kit's path budget.
 - Every question has a flag. Each requirement has a test that fails without the change.
 - If `lib/model.js` or `lib/check.js` changes, add the digests of the previously released files to `lib/checker-history.json`.
@@ -174,7 +173,7 @@ Manual, with synthetic documents, two curator accounts, one ordinary member and 
 
 ### Phase 3: skills and reading
 
-The four skills, `rules/WIKI.md`, the changed rules, `ctx wiki extract`, links and the boundary rule, `ctx search` over the wiki, and the docs (FR4, FR6 to FR9, FR11, FR12, FR14, FR15, FR17).
+The four skills, `rules/WIKI.md`, the changed rules, reading files and links and the boundary rule, `ctx search` over the wiki, and the docs (FR4, FR6 to FR9, FR11, FR12, FR14, FR15, FR17).
 
 ### Phase 4: pilot
 
@@ -199,7 +198,6 @@ FR16, only if the pilot meets its targets.
 - `start` refuses a non-curator and a second curator; `--take-over` works only on an old turn. `finish` stops on a check error and on a conflict copy.
 - After another curator's changes, the diff at `finish` shows only this session's files.
 - `check` fails on an uncited paragraph, a missing source, a missing heading and a changed quotation, and passes a correct page.
-- `extract` returns text from DOCX and PPTX and values with formulas from XLSX, and rejects an archive over the limits.
 - The workspace makes `knowledge/` read-only except `inbox/` for a member, and writable for a curator.
 - `ctx search` returns wiki results labeled `wiki`, and none for a team without one.
 
