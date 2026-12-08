@@ -81,6 +81,7 @@ Every member has these, whatever their roles.
 | `ctx-link-impact` | Trace links and reason about the impact of a proposed project change |
 | `ctx-search` | Find project evidence, stable record IDs, owners, and prior decisions in approved zones |
 | `ctx-session-review` | Recover a context session, review pending changes before switching work, and leave an actionable handoff |
+| `ctx-transition` | Prepare a handover, take over somebody's work, merge their notes, or catch up after an absence |
 | `ctx-skill-author` | Create or adjust the owner's own skill in my-skills/, from a repeated task or a kit skill they want to change |
 | `ctx-update` | Apply an agreed change to an existing personal record while preserving its ID, history, and sources |
 

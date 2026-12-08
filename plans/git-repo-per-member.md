@@ -32,7 +32,7 @@ Let a team keep its context on any Git host, such as GitHub, GitLab, Azure Repos
 | Init and onboard | `lib/lifecycle.js` `planInit`, `applyInit`, `planMember`, `applyMember` | Create the team root and zones on a shared synced folder. |
 | Join | `lib/lifecycle.js` `inspectJoin`, `applyJoin` | **Refuses a zone with any Git remote** ("The repo has a remote"), runs `git fsck`, sets the Git identity, creates the workspace. |
 | Requests | `lib/onboarding.js` `planRequest`, `pendingRequests`; `bin/ctx.js` `requestAccess` | Write `requests/<handle>.json` into the shared team folder. |
-| Offboarding | `lib/lifecycle.js` `offboardPlan`, `applyOffboard` | Moves `members/<handle>` to `archive/<handle>` in the shared folder. |
+| Offboarding | `lib/lifecycle.js` `offboardPlan`, `applyOffboard` | Moves `members/<handle>` to `archive/<handle>` in the shared folder. `lib/takeover.js` then copies records into the successor's zone. |
 | Peer reading | `lib/alignment.js` `readPeer`; `lib/git.js` `git`, `repo`, `status` | Read peer working files (`wip`) and history. `git()` already neutralizes hooks, fsmonitor and signature programs from a peer's config. |
 | Workspace | `lib/workspace.js` `devicePaths`, `writeWorkspace`, `approvedPeers`, `pathBudget` | Device-local workspace and peer map; cloud path limit for SharePoint. |
 | Doctor | `lib/doctor.js` | OneDrive and SharePoint checks. |

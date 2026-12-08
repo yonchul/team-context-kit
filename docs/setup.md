@@ -18,6 +18,7 @@ There is one command per role. Each command asks plain questions and shows a fra
 | Administrator | `ctx init` | Once, to create the team folder. |
 | Administrator | `ctx onboard` | Whenever someone joins the team, or to answer access requests. |
 | Administrator | `ctx team` | Whenever features, releases, the task tracker, decision owners or approved assistants change. |
+| Administrator | `ctx transition` and `ctx offboard` | When somebody is [replaced, covered or leaves](transition.md). |
 | Every member | `ctx join` | Once per computer. |
 
 ## Create a team

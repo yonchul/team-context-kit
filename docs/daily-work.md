@@ -26,6 +26,7 @@ The core skills, installed for everyone, cover this workflow:
 | `ctx-alignment` | Compare your active topic with peers' authorized records and working revisions. |
 | `ctx-decision` | Document a clarification, its approving authority, and the versioned evidence. |
 | `ctx-session-review` | Resume a handoff, review working changes, and close the session. |
+| `ctx-transition` | Prepare a handover, take over somebody's work, or catch up after an absence. |
 | `ctx-skill-author` | Write your own skill in `my-skills/` for a task you repeat. |
 
 Your roles add more skills, such as `ctx-story-refine` for a Business Analyst or `ctx-test-design` for QA. Run `ctx skills` to see yours and the ones you can add. [Skills by role](skills.md)

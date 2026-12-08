@@ -26,7 +26,9 @@ Commands that make administrative or record changes normally show a preview. App
 | `ctx repo add PATH` | Link a local code repository on this computer. The workspace shows it read-only for code checks. `ctx repo` lists links; `ctx repo remove PATH` drops one. |
 | `ctx wiki init` | Create the optional domain wiki in the team folder. `ctx team --add-curator anna` and `--remove-curator` change who may edit it. |
 | `ctx wiki`, `check`, `start`, `finish`, `cancel` | See who is working on the wiki, check its sources, and run a curator's session. [Domain wiki](wiki.md#commands) |
-| `ctx offboard --handle anna --successor ben` | Preview open questions and an archive move. Confirm handoff and revoked access before applying. |
+| `ctx transition` | Link the person who leaves or is away with the one who takes over, a teammate (`--from anna --to ben`) or a new person (`--display-name`, `--email`). `--temporary` for an absence, `--decide` to let them decide the same topics, `--end` to finish. [Guide](transition.md) |
+| `ctx offboard` | Archive the folder of somebody who leaves and pass the work to the linked person, `--successor ben`, or nobody yet. `--finished` when nobody continues it. With `--yes` on SharePoint, `--confirm-revocation` is required. |
+| `ctx takeover` | In the successor's zone: preview and copy the records of the person who left, as one commit. |
 | `ctx migrate-json` | Convert older YAML zones using the previous build's bundled parser. [Migration steps](records.md#convert-a-zone-from-the-yaml-build) |
 
 Run `ctx --help` for the full flag list.

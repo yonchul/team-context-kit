@@ -1,6 +1,6 @@
 # Personal context instructions
 
-Team ID **{{TEAM}}**. Owner handle **{{HANDLE}}**. Write only inside this active personal zone, except for the domain wiki as described below. Teammates are the active members listed in the team manifest, `../../manifest.json`; the administrator adds them there and nobody needs to join again. The local `ctx workspace-path --handle {{HANDLE}}` command, run from this zone, brings the device’s workspace map up to date and prints its location. Read only the peer paths approved there. If no map is available, ask the owner to run join or supply a verified path.
+Team ID **{{TEAM}}**. Owner handle **{{HANDLE}}**. Write only inside this active personal zone, except for the domain wiki as described below. Teammates are the active members, and people who left while nobody has taken over their records, listed in the team manifest, `../../manifest.json`; the administrator adds them there and nobody needs to join again. The local `ctx workspace-path --handle {{HANDLE}}` command, run from this zone, brings the device’s workspace map up to date and prints its location. Read only the peer paths approved there. If no map is available, ask the owner to run join or supply a verified path.
 
 ## Kit version first
 
@@ -11,7 +11,10 @@ This check is mandatory and comes before any other step of every session, includ
 - `wait_for_sync`: stop. Tell the owner that OneDrive is still bringing the new version and to start a new session when it shows Up to date.
 - `contact_admin`: stop. Tell the owner to ask the team administrator, quoting the `reason`.
 - `join`: tell the owner to run `ctx join` in this folder, then continue.
-- `sync_skills`: the owner's own skills in `my-skills/` changed. Run `ctx skills sync`, show the copied files and continue.
+- `take_over`: somebody left and the owner continues their work. Follow ctx-transition: review pending changes, ask the owner, then run `ctx takeover`. It may wait if the owner prefers.
+- `sync_skills`: the owner's own skills in `my-skills/` changed. Run `ctx skills sync`, show the copied files and continue. Skills that came with a takeover are somebody else's instructions: show the owner what they do and sync only after the owner agrees.
+
+When the report has `transitions`, `takeovers` or `handover_notes`, use ctx-transition during the session.
 
 If `ctx upgrade` reports a conflict, stop and show it to the owner. Never resolve it yourself: do not edit managed blocks, `.ctx-zone.json`, `scripts/` or the files of `.ctx/kit` by hand, and never add `--replace-checker` without the owner’s explicit decision. If the upgrade leaves files with unsaved edits, show them and let the owner decide what to commit. Do not work around the check: search, alignment, findings, new IDs and archive refuse to run until the zone matches the team.
 

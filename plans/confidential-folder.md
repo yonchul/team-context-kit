@@ -27,7 +27,7 @@ Let a member, such as a project manager, keep context that helps their own work 
 | Who reads whom | `lib/workspace.js` `writeWorkspace`, `approvedPeers` | Peer paths come from `manifest.members` through `memberRelative`. The workspace has **My Context** and **Team** (`members/`). Anything else under the team root is outside both. |
 | Cross-zone commands | `lib/alignment.js`, `lib/check.js` | Search, alignment and the checker read peer zones by those same paths. |
 | Permission steps | `lib/lifecycle.js` `accessChecklist`, `bin/ctx.js` `addMember` and `invitation` | Print the SharePoint grants: project group Read on the library, one person Contribute on their own `members/<handle>` with inheritance stopped. |
-| Offboarding | `lib/lifecycle.js` `offboardPlan`, `applyOffboard` | Moves only `members/<handle>` to `archive/<handle>`. |
+| Offboarding | `lib/lifecycle.js` `offboardPlan`, `applyOffboard` | Moves only `members/<handle>` to `archive/<handle>`. `lib/takeover.js` then copies records into the successor's zone. |
 | Agent rules | `assets/rules/ACCESS.md`, `lib/templates.js` `teamGuide` | "Keep private material outside the sync root and Git, including stash." The guide says teammates can read everything in a zone. |
 | Privacy docs | `README.md` Security and privacy, `docs/daily-work.md` (restricted transcripts), `docs/pilot.md` Establish the library | Tell people to keep restricted material **outside** the synced folder. |
 | Standalone checker | `lib/check.js` | Shipped into every zone as `scripts/lib/check.js`; upgrades use `lib/checker-history.json`. |
