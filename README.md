@@ -2,7 +2,7 @@
 
 Shared project memory for teams that work with AI assistants. Each person keeps versioned Markdown notes in their own folder, and the assistant shows where teammates' notes overlap or disagree.
 
-> **Status: beta (`1.0.0-beta.5`).** The local workflow is covered by automated tests. The SharePoint, OneDrive and GitHub Copilot setup is in pilot. See [Limitations](#limitations).
+> **Status: beta (`1.0.0-beta.6`).** The local workflow is covered by automated tests. The SharePoint, OneDrive and GitHub Copilot setup is in pilot. See [Limitations](#limitations).
 
 ## Contents
 
@@ -40,8 +40,9 @@ For example, a product manager notes “CSV is the only export format for R1”,
 - **Personal zones.** One folder and one local Git repository per person. Teammates can read it, only the owner writes to it.
 - **Conflict detection.** Comparison across teammates' notes with verified quotes, authors and revisions, and resumable coverage so nothing is skipped.
 - **Evidence first.** Sources, requirements, decisions and findings carry stable IDs and exact locators. Decisions record who approved them and where.
-- **Agent skills by role.** Eight core skills for everyone cover capture, search, comparison, decisions, impact analysis, updates, session review and writing your own skills. Ten roles (Business Analyst, Product Owner, Product Manager, Designer, Team Lead, Tech Lead, Architect, Engineer, QA, QA Automation) bring 38 more, from refining stories and finding edge cases to ADRs and test coverage. Members add kit skills or keep their own in `my-skills/` without the administrator.
+- **Agent skills by role.** Nine core skills for everyone cover capture, search, comparison, decisions, impact analysis, updates, session review, handovers and writing your own skills. Ten roles (Business Analyst, Product Owner, Product Manager, Designer, Team Lead, Tech Lead, Architect, Engineer, QA, QA Automation) bring 38 more, from refining stories and finding edge cases to ADRs and test coverage. Members add kit skills or keep their own in `my-skills/` without the administrator.
 - **Domain wiki (optional).** Curators' assistants turn documents and links into a shared wiki with a source for every statement, and every assistant on the team answers from it. [Domain wiki](docs/wiki.md)
+- **Handover.** When somebody is replaced or away, `ctx transition` links the two people while both keep working. After `ctx offboard`, the successor's assistant copies the records into their folder. [Replace or cover a teammate](docs/transition.md)
 - **Guided setup.** Interactive `init`, `onboard` and `join` with explanations, arrow-key choices and no configuration files. Every question also has a flag for automation.
 - **Lifecycle and archive.** Finished records move to `archive/` and keep their IDs and links. Agents read current records first.
 - **No dependencies.** Node.js built-ins and Git only. Every zone has a standalone checker.
@@ -116,6 +117,8 @@ cd members/<you> && ctx join     # connect yourself; VS Code opens
 | Administrator | `ctx init` | Once, to create the team folder. |
 | Administrator | `ctx onboard` | When someone joins the team, or to answer access requests. |
 | Administrator | `ctx team` | When features, releases, the task tracker, decision owners or approved assistants change. |
+| Administrator | `ctx transition` | When somebody is being replaced, or covered during an absence. |
+| Administrator | `ctx offboard` | On somebody's last day. |
 | Every member | `ctx join` | Once per computer. |
 | Anyone | `ctx status` | To see what a folder needs next: versions, setup and unsaved changes. |
 
@@ -130,6 +133,7 @@ Members work in chat. They ask Copilot to resume their handoff, capture a meetin
 | Guide | Contents |
 | --- | --- |
 | [Set up a team](docs/setup.md) | Create a team, add teammates, join, ask to join, change settings, automation flags. |
+| [Replace or cover a teammate](docs/transition.md) | Handover, offboarding, sudden departures, temporary cover. |
 | [Daily work](docs/daily-work.md) | Sessions, capture, comparison, decisions, skills, archive, file layout. |
 | [Skills by role](docs/skills.md) | Roles and their skills, adding kit skills, your own skills, linking code. |
 | [Domain wiki](docs/wiki.md) | Shared reference knowledge from documents and links: setup, curators, submitting, links. |

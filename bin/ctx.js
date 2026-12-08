@@ -7,13 +7,15 @@ const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { createInterface } = require('node:readline/promises');
-const { manifestAt, memberAt, memberRelative, teamRoot, ownZone, workItemFormats } = require('../lib/model');
+const { manifestAt, validateManifest, memberAt, memberRelative, teamRoot, ownZone, workItemFormats } = require('../lib/model');
 const { zonePath, jsonWrite, atomicWrite, nonempty, object, inside } = require('../lib/files');
 const {
   readInput, rosterFrom, planInit, applyInit, publicPaths, accessChecklist, planMember, applyMember, joinAccount, inspectJoin, zoneIdentity,
   applyJoin, planUpgrade, showDiff, applyUpgrade, offboardPlan, applyOffboard, assertManifestUnchanged,
 } = require('../lib/lifecycle');
 const { version } = require('../lib/templates');
+const { takenOver, awaitsTakeover, pendingTakeovers, scopesOf, planTransition, planEndTransition } = require('../lib/handover');
+const { planTakeover, applyTakeover } = require('../lib/takeover');
 const { devicePaths, refreshWorkspace, approvedPeers, linkedRepos, saveRepos } = require('../lib/workspace');
 const {
   roleCatalog, matchRole, memberRoles, skillSet, cleanChoices, catalogNames, skillDescription, personalSkills, planPersonalSync, applyPersonalSync, agentDirs,
@@ -40,11 +42,13 @@ const { readTurn, startSession, planFinish, applyFinish, cancelSession } = requi
 const usage = `team-context-kit ${version}
 
 Set up a team (each command asks its questions; every question also has a flag)
-  ctx init      Create the team folder: name, storage, glossary and your own details
-  ctx onboard   Add teammates one by one and answer access requests
-  ctx team      Add glossary keys, decision owners and approved AI assistants
-  ctx join      Connect yourself: pick your name, or ask to join
-  ctx status    What this folder needs next: versions, joined, pending changes
+  ctx init        Create the team folder: name, storage, glossary and your own details
+  ctx onboard     Add teammates one by one and answer access requests
+  ctx team        Add glossary keys, decision owners and approved AI assistants
+  ctx transition  Hand over somebody's work, for good or for a while
+  ctx offboard    Somebody leaves: archive their folder and pass the work on
+  ctx join        Connect yourself: pick your name, or ask to join
+  ctx status      What this folder needs next: versions, joined, pending changes
 
   ctx init [--name NAME --parent DIR --provider local|sharepoint --library-url URL --tenant TENANT]
            [--feature KEY... --release KEY... --work-item-format azure-devops|jira|github --ai-client NAME...]
@@ -58,6 +62,10 @@ Set up a team (each command asks its questions; every question also has a flag)
   ctx team --add-curator HANDLE... --remove-curator HANDLE... [--yes]   who may change the domain wiki
   ctx wiki init [--curator HANDLE... --language NAME --rules TEXT] [--root DIR] [--yes]
                                                     create the optional domain wiki (ctx init --wiki does it at once)
+  ctx transition --from HANDLE --to HANDLE [--temporary] [--decide] [--root DIR] [--yes]
+  ctx transition --from HANDLE --display-name NAME --email EMAIL [--role ROLE... --handle HANDLE] [--yes]   to a new person
+  ctx transition --from HANDLE --end [--yes]        the person is back, stays, or nobody continues the work
+  ctx offboard --handle HANDLE [--successor HANDLE | --finished] [--root DIR] [--confirm-revocation] [--json] [--yes]
   ctx join [--root DIR --handle HANDLE --email EMAIL --account EMAIL --tenant TENANT --roster FILE]
            [--state DIR --single-root --peer HANDLE] [--initial-commit] [--open] [--json] [--yes]
   ctx join --request --display-name NAME --email EMAIL --role ROLE... [--handle HANDLE] [--root DIR] [--yes]
@@ -70,8 +78,6 @@ Administration
   ctx upgrade [--root DIR --handle HANDLE] [--replace-checker] [--commit] [--yes]
   ctx migrate-json --legacy-parser FILE [--team --root DIR | --root DIR --handle HANDLE] [--yes]
   ctx migrate-json --legacy-parser FILE --input FILE
-  ctx offboard --handle HANDLE --successor HANDLE [--root DIR]
-               [--confirm-handoff --confirm-revocation --yes]
 
 From your zone or the team folder
   ctx status [--root DIR --handle HANDLE --state DIR] [--offline] [--json]
@@ -84,6 +90,7 @@ From your zone
   ctx finding --input FILE [--state DIR] [--yes]
   ctx archive [--older-than DAYS --review-after DAYS --date YYYY-MM-DD]
   ctx archive --id ID... [--restore] [--yes]
+  ctx takeover [--from HANDLE] [--json] [--yes]   copy the records of somebody whose work you continue
   ctx skills [--json]                    your roles, installed skills and the ones you can add
   ctx skills add|remove NAME... [--commit] [--yes]
   ctx skills sync                        copy your own skills from my-skills/ to the assistant folders
@@ -105,12 +112,13 @@ const strings = [
   'name', 'parent', 'config', 'roster', 'folder-slug', 'member', 'root', 'handle', 'state', 'account',
   'tenant', 'sync-status', 'reference', 'successor', 'date', 'limit', 'active', 'ack', 'input',
   'review-id', 'action', 'message', 'legacy-parser', 'older-than', 'review-after',
-  'display-name', 'email', 'provider', 'library-url', 'scope', 'responsible', 'delegation', 'canonical-source', 'language', 'rules',
+  'display-name', 'email', 'provider', 'library-url', 'scope', 'responsible', 'delegation', 'canonical-source', 'language', 'rules', 'from', 'to',
 ];
 const booleans = [
   'yes', 'library-root', 'single-root', 'initial-commit', 'team', 'require-cloud',
   'confirm-handoff', 'confirm-revocation', 'help', 'version', 'restore', 'replace-checker', 'json', 'request', 'open',
   'join', 'offline', 'commit', 'wiki', 'take-over',
+  'temporary', 'permanent', 'decide', 'end', 'finished',
 ];
 const multiple = ['peer', 'term', 'path', 'id', 'role', 'feature', 'release', 'work-item', 'work-item-format', 'ai-client', 'approve', 'decline',
   'curator', 'add-curator', 'remove-curator'];
@@ -288,6 +296,13 @@ const notes = {
   wikiLanguage: ['Wiki language', ['The language of the pages. Documents may be in any language.', 'Press Enter for English.']],
   curators: ['Wiki curators', ['Who may change the wiki. Start with yourself and add others over time, for example a Business Analyst.',
     'Everyone else reads it and submits documents.']],
+  transitionFrom: ['Hand over work', ['Links the person who leaves or is away with the one who takes over.',
+    'Both keep working in their own folders. Nothing is copied yet.']],
+  transitionTo: ['Who takes over', ['A new person gets a folder and a message to join, as in ctx onboard.', 'Somebody from the team keeps their own folder and role.']],
+  transitionKind: ['For good or for a while', ['For good: run ctx offboard on the last day, and the records pass on.',
+    'For a while: end it with ctx transition when the person is back.']],
+  successor: ['Who takes over', ['Their assistant copies the records into their folder at the next session.',
+    'Nobody yet: the records stay in everyone\'s comparisons until you choose a person.']],
   source: ['Where it is recorded', ['Where the approved decision lives.', 'Example: work item AB#101, or the requirements document']],
 };
 
@@ -401,7 +416,7 @@ function gitEmail() {
 
 const activeMembers = manifest => manifest.members.filter(item => item.state !== 'archived');
 
-async function askMember(manifest, { emailDefault } = {}) {
+async function askMember(manifest, { emailDefault, roles: suggested } = {}) {
   const display_name = await askValid('Full name:', {
     given: options['display-name'], flag: '--display-name', parse: text => plainText(text, 'Name'),
     help: 'fullName',
@@ -410,7 +425,7 @@ async function askMember(manifest, { emailDefault } = {}) {
     given: options.email, fallback: emailDefault, flag: '--email', parse: parseEmail,
     help: 'email',
   });
-  const roles = await askRoles();
+  const roles = !interactive && !options.role && suggested ? suggested : await askRoles(suggested);
   const handle = await askValid('Short name for the personal folder:', {
     given: options.handle, fallback: suggestHandle(display_name, manifest), flag: '--handle',
     parse: text => availableHandle(text.trim(), manifest),
@@ -1027,33 +1042,180 @@ async function changeRoles(root, manifest, member) {
   return true;
 }
 
-async function administer(command) {
+// Link the person who leaves or is away with the one who takes over. Both keep their own folder until ctx offboard.
+async function transition() {
+  const root = teamRoot(path.resolve(options.root ?? process.cwd()));
+  let manifest = manifestAt(root);
+  if (options.temporary && options.permanent) throw new Error('Choose --temporary or --permanent');
+  const label = member => member.display_name + ', ' + member.roles.join(', ') + ' (' + member.handle + ')';
+  const name = handle => memberAt(manifest, handle).display_name;
+  const left = manifest.members.filter(item => item.state === 'archived' && !takenOver(root, manifest, item));
+  const from = options.from ?? (interactive ? await choose('Whose work is handed over?', [
+    ...activeMembers(manifest).map(member => ({ label: label(member) + (member.transition ? ', in transition to ' + name(member.transition.to) : ''), value: member.handle })),
+    ...left.map(member => ({ label: label(member) + ', left the team', value: member.handle, recommended: awaitsTakeover(root, manifest, member) && !member.successor })),
+  ], 'transitionFrom') : required(undefined, '--from HANDLE'));
+  const member = memberAt(manifest, from);
+  let end = options.end;
+  if (!end && interactive && options.to === undefined && options['display-name'] === undefined) {
+    if (member.transition) {
+      const temporary = member.transition.kind === 'temporary';
+      end = await choose(member.display_name + ' is in a ' + member.transition.kind + ' transition to ' + name(member.transition.to) + '. What now?', [
+        { label: temporary ? 'End it: ' + member.display_name + ' is back' : 'Cancel it: ' + member.display_name + ' stays', value: true },
+        { label: 'Change the person or the kind', value: false },
+      ]);
+    } else if (awaitsTakeover(root, manifest, member)) {
+      end = await choose('What happens with the work of ' + member.display_name + '?', [
+        { label: 'Somebody takes it over', value: false, recommended: true }, { label: 'Nobody continues it: keep it as history', value: true },
+      ]);
+    }
+  }
+  if (end) {
+    const plan = planEndTransition(root, manifest, { from });
+    console.log(plan.closed ? 'The work of ' + member.display_name + ' is finished. The records stay in archive/' + from + ' as history.'
+      : 'End the ' + plan.kind + ' transition from ' + member.display_name + ' to ' + plan.successor.display_name + '. Both stay on the team.');
+    if (plan.delegated?.length) console.log('  ' + plan.successor.display_name + ' no longer decides: ' + plan.delegated.join(', '));
+    if (!await approved('Save?', true)) return;
+    saveManifest(root, manifest, plan.next);
+    console.log('Saved.' + (plan.kind === 'temporary' ? ' The assistant of ' + member.display_name + ' shows what changed in the meantime.' : ''));
+    return;
+  }
+  // A new person is created here too, so a replacement needs no separate ctx onboard.
+  let to = options.to;
+  let added;
+  if (to === undefined && options['display-name'] === undefined) {
+    if (!interactive) throw new Error('Provide --to HANDLE, or --display-name and --email for a new person');
+    to = await choose('Who takes over?', [
+      { label: 'A new person', value: null, recommended: true },
+      ...activeMembers(manifest).filter(item => item.handle !== from).map(item => ({ label: label(item), value: item.handle })),
+    ], 'transitionTo') ?? undefined;
+  }
+  if (to === undefined) {
+    const entry = await askMember(manifest, { roles: member.roles });
+    added = planMember(root, manifest, entry);
+    to = entry.handle;
+  }
+  const kind = options.temporary ? 'temporary' : options.permanent || member.state === 'archived' || !interactive ? 'permanent' : await choose('For good or for a while?', [
+    { label: 'For good: ' + member.display_name + ' leaves the team or the role', value: 'permanent', recommended: true },
+    { label: 'For a while: ' + member.display_name + ' comes back, for example from leave', value: 'temporary' },
+  ], 'transitionKind');
+  const scopes = scopesOf(manifest, from);
+  const decide = options.decide || (kind === 'temporary' && scopes.length > 0 &&
+    await confirm('May the person taking over also decide ' + scopes.join(', ') + ' in the meantime?'));
+  const preview = added ? { ...manifest, members: [...manifest.members, added.member] } : manifest;
+  const plan = planTransition(root, preview, { from, to, kind, decide });
+  console.log('\n' + member.display_name + ' -> ' + plan.successor.display_name + (plan.archived ? '' : ', ' + kind));
+  if (added) {
+    console.log('  New member: ' + plan.successor.roles.join(', ') + ', ' + added.account);
+    console.log('  Folder:     ' + added.zone);
+  }
+  if (plan.archived) {
+    console.log('  Records:    the assistant of ' + plan.successor.display_name + ' offers to copy them at the next session');
+    if (scopes.length) console.log('  Decisions:  ' + scopes.join(', ') + ' pass to ' + plan.successor.display_name);
+  } else {
+    console.log('  Until then: both work in their own folders, and their assistants know about the handover');
+    if (scopes.length) console.log('  Decisions:  ' + scopes.join(', ') + ' stay with ' + member.display_name + (plan.delegated.length ? '; ' + plan.successor.display_name + ' may decide them too' : ''));
+    console.log('  To finish:  ' + (kind === 'temporary' ? 'ctx transition --from ' + from + ' --end when ' + member.display_name + ' is back' : 'ctx offboard --handle ' + from + ' on the last day'));
+  }
+  if (!await approved('Start the handover?', true)) return;
+  if (added) {
+    applyMember(root, manifest, added);
+    manifest = manifestAt(root);
+  }
+  saveManifest(root, manifest, planTransition(root, manifest, { from, to, kind, decide }).next);
+  if (added) invitation(manifest, added);
+  console.log('Saved. Assistants see it after sync.');
+}
+
+function saveManifest(root, before, next) {
+  assertManifestUnchanged(root, before);
+  validateManifest(next);
+  atomicWrite(zonePath(root, 'manifest.json'), jsonWrite(next));
+}
+
+async function offboard() {
   const root = teamRoot(path.resolve(options.root ?? process.cwd()));
   const manifest = manifestAt(root);
-  if (command === 'offboard') {
-    const plan = offboardPlan(root, manifest, required(options.handle, '--handle'), required(options.successor, '--successor'));
-    print({
-      member: plan.member.handle, successor: plan.next.handle, from: plan.from, to: plan.to,
-      open_questions: plan.questions, decision_scopes: plan.authorities, delegated_scopes: plan.delegated,
-      checklist: [
-        'Transfer open questions with stable IDs and historical source locations to the successor.',
-        'Reassign active decision authority and delegation in the manifest where required.',
-        'Remove the departing member’s direct grants, group membership and old sharing links in SharePoint.',
-        'After the move, inspect permissions at the archive path and verify retained versions and evidence links.',
-      ],
-    });
-    if (options.yes && (!options['confirm-handoff'] || !options['confirm-revocation'])) {
-      throw new Error('Confirm handoff and removal of SharePoint access with --confirm-handoff and --confirm-revocation');
-    }
-    if (await approved('Archive after completing the handoff and revoking cloud access?')) {
-      if (!options['confirm-handoff'] && interactive && !/^yes$/i.test(await ask('Type yes to attest the handoff is complete.'))) return;
-      if (!options['confirm-revocation'] && interactive && !/^yes$/i.test(await ask('Type yes to attest cloud access was removed.'))) return;
-      applyOffboard(root, manifest, plan);
-      console.log('Archived at ' + plan.to + '. Verify access and versions at the new cloud address.');
-    }
-  } else {
-    await publishKit(root, manifest);
+  if (options.finished && options.successor !== undefined) throw new Error('Choose --successor or --finished');
+  const handle = options.handle ?? (interactive ? await choose('Who leaves the team?', activeMembers(manifest).map(item => ({
+    label: item.display_name + ' (' + item.handle + ')' + (item.transition ? ', in transition to ' + memberAt(manifest, item.transition.to).display_name : ''),
+    value: item.handle, recommended: item.transition?.kind === 'permanent',
+  }))) : required(undefined, '--handle'));
+  const leaving = memberAt(manifest, handle);
+  let successor = options.successor;
+  let finished = Boolean(options.finished);
+  if (successor === undefined && !finished && !leaving.transition && leaving.state !== 'archived' && interactive && !options.yes) {
+    const choice = await choose('Who takes over the work?', [
+      { label: 'Nobody yet: choose later with ctx transition', value: null, recommended: true },
+      ...activeMembers(manifest).filter(item => item.handle !== handle).map(item => ({ label: item.display_name + ' (' + item.handle + ')', value: item.handle })),
+      { label: 'Nobody: the work is finished', value: false },
+    ], 'successor');
+    finished = choice === false;
+    successor = choice || undefined;
   }
+  const plan = offboardPlan(root, manifest, handle, successor, { finished });
+  const { member, next } = plan;
+  const sharepoint = manifest.storage.provider === 'sharepoint';
+  const steps = sharepoint ? [
+    'Check that OneDrive of ' + member.display_name + ' shows Up to date, so that nothing is left on that computer only.',
+    'Remove the direct grants, group membership and old sharing links of ' + member.display_name + ' in SharePoint.',
+    ...(plan.curator && next ? ['Give ' + next.display_name + ' Contribute on knowledge/ for the wiki.'] : []),
+    'After the move, inspect permissions at archive/' + handle + '.',
+  ] : [];
+  if (options.json) {
+    print({ member: handle, successor: next?.handle ?? null, finished, from: plan.from, to: plan.to, files: plan.files, open_questions: plan.questions,
+      decision_scopes: plan.authorities, delegated_scopes: plan.delegated, checklist: steps });
+  } else {
+    console.log('\n' + member.display_name + ' leaves ' + manifest.context_name);
+    console.log('  Folder:     moves to ' + plan.to);
+    console.log('  Work:       ' + (next ? next.display_name + ' takes over. Their assistant offers to copy the records at the next session'
+      : finished ? 'finished. The records become history' : 'nobody yet. The records stay in comparisons until you choose somebody with ctx transition'));
+    if (plan.authorities.length) console.log('  Decisions:  ' + plan.authorities.join(', ') + (next ? ' pass to ' + next.display_name : ' have no active owner. Set one with ctx team'));
+    if (plan.delegated.length) console.log('  Delegate:   ' + member.display_name + ' no longer approves ' + plan.delegated.join(', '));
+    if (plan.curator) console.log('  Wiki:       curators are now ' + plan.manifest.knowledge.curators.join(', '));
+    if (plan.passed.length) console.log('  Also open:  the records of ' + plan.passed.join(', ') + (next ? ' pass on too' : ' wait for somebody again'));
+    if (steps.length) console.log('In SharePoint and OneDrive:');
+    for (const step of steps) console.log('  - ' + step);
+  }
+  if (sharepoint && options.yes && !options['confirm-revocation']) throw new Error('Confirm that the last changes are synced and SharePoint access is removed with --confirm-revocation');
+  if (sharepoint && !options['confirm-revocation'] && interactive && !await confirm('Are the last changes synced and the access removed?')) {
+    console.log('Nothing was changed. Do these steps first, then run ctx offboard again.');
+    return;
+  }
+  if (!await approved('Archive the folder of ' + member.display_name + '?')) return;
+  applyOffboard(root, manifest, plan);
+  console.log('Archived at ' + plan.to + '.');
+}
+
+// The successor copies the records into their own folder, as one commit.
+async function takeover(context) {
+  const pending = pendingTakeovers(context.root, context.manifest, context.member.handle);
+  if (!pending.length) {
+    console.log('Nothing to take over.');
+    return;
+  }
+  const from = options.from ?? (pending.length === 1 ? pending[0].from : interactive
+    ? await choose('Whose records?', pending.map(item => ({ label: item.display_name + ' (' + item.from + ')', value: item.from }))) : required(undefined, '--from HANDLE'));
+  const plan = planTakeover(context, from);
+  const { report } = plan;
+  if (options.json) print({ ...report, unsaved: plan.edited });
+  else {
+    const list = items => items.map(item => item.id + ' (by ' + item.by + ')').join(', ');
+    console.log('From ' + plan.former.display_name + ' into ' + context.zone);
+    console.log('  Records:    ' + report.records + '. The originals stay in archive/' + from);
+    if (report.notes.length) console.log('  Notes:      state, questions and handoff go to context/handover-' + from + '/ to merge with yours');
+    if (report.superseded.length) console.log('  Replaced:   ' + list(report.superseded) + ' become superseded');
+    if (report.waiting.length) console.log('  In draft:   ' + list(report.waiting) + ' stay current until the replacement is final');
+    if (report.renumbered.length) console.log('  New IDs:    ' + report.renumbered.length + ' record(s), because you already use the same IDs');
+    if (report.skills.length) console.log('  Own skills: ' + report.skills.join(', ') + ' go to my-skills/. Read them before ctx skills sync');
+    if (report.skipped_skills.length) console.log('  Kept yours: ' + report.skipped_skills.join(', '));
+    if (report.left_in_archive.length) console.log('  Left there: possible conflict copies ' + report.left_in_archive.join(', '));
+    if (plan.edited.length) console.log('  First save or set aside your unsaved changes in: ' + plan.edited.join(', '));
+  }
+  if (!await approved('Take over these records?', true)) return;
+  applyTakeover(plan);
+  if (!options.json) console.log('Saved as its own commit.');
+  const result = checkZone(context);
+  if (!options.json) printCheck(result);
 }
 
 // One upgrade for the whole team: the manifest names the kit version and .ctx/kit holds its code.
@@ -1368,12 +1530,19 @@ function printStatus(report) {
     lines.push('Member:    ' + member.handle + ', zone ' + (member.zone_version ?? 'unknown') + (member.joined_on_device ? ', joined on this computer' : ', not joined on this computer'));
     lines.push('Changes:   ' + (member.pending_changes === null ? member.git : member.pending_changes + ' unsaved'));
     lines.push('Teammates: ' + (member.peers.join(', ') || 'none'));
+    const roles = { handing_over: 'you hand over to ', taking_over: 'you take over from ', returned: 'you are back; see what changed with ' };
+    for (const item of report.transitions ?? []) lines.push('Handover:  ' + roles[item.as] + item.display_name);
+    for (const item of report.takeovers ?? []) if (!item.ready) lines.push('Handover:  ' + item.reason);
+    if (report.handover_notes) lines.push('Notes:     merge ' + report.handover_notes.join(', ') + ' into your own');
     if (report.skills) lines.push('Skills:    ' + (report.skills.roles.join(', ') || 'core only') + '; ' + report.skills.role.length + ' role, ' +
       report.skills.added.length + ' added, ' + report.skills.personal.length + ' personal (ctx skills)');
   }
   if (report.view === 'team') {
     const behind = report.members.filter(item => !item.current);
     lines.push('Members:   ' + report.members.length + (behind.length ? '; waiting to upgrade: ' + behind.map(item => item.handle + ' (' + (item.zone_version ?? 'unknown') + ')').join(', ') : '; all zones current'));
+    for (const item of report.transitions) lines.push('Handover:  ' + item.from + ' -> ' + item.to + ', ' + item.kind + ' since ' + item.started);
+    for (const item of report.handovers) lines.push('Handover:  ' + item.from + ' left; ' + (item.to ? item.to + ' has not copied the records yet' : 'nobody takes over yet'));
+    if (report.undecided_scopes.length) lines.push('Decisions: no active owner for ' + report.undecided_scopes.join(', ') + ': ctx team');
     if (report.requests) lines.push('Requests:  ' + report.requests + ' waiting: ctx onboard');
   }
   console.log(lines.join('\n'));
@@ -1448,17 +1617,22 @@ async function main() {
   if (command === 'migrate-json') return migrateJson();
   if (command === 'onboard' || command === 'member' && subcommand === 'add') return onboard();
   if (command === 'team') return team();
-  if (command === 'offboard' || command === 'upgrade' && options.team) return administer(command);
+  if (command === 'transition') return transition();
+  if (command === 'offboard') return offboard();
+  if (command === 'upgrade' && options.team) {
+    const root = teamRoot(path.resolve(options.root ?? process.cwd()));
+    return publishKit(root, manifestAt(root));
+  }
   if (command === 'status') return statusCommand();
   if (command === 'wiki') return wikiCommand(subcommand);
   if (command === 'demo') {
     return print(require('../lib/demo').demo({ parent: options.parent, state: options.state }));
   }
-  if (!['workspace-path', 'doctor', 'upgrade', 'check', 'new-id', 'search', 'alignment', 'finding', 'review', 'archive', 'skills', 'repo'].includes(command)) {
+  if (!['workspace-path', 'doctor', 'upgrade', 'check', 'new-id', 'search', 'alignment', 'finding', 'review', 'archive', 'skills', 'repo', 'takeover'].includes(command)) {
     throw new Error('Unknown command. Use ctx --help.');
   }
   const context = contextFromOptions();
-  if (['search', 'alignment', 'finding', 'new-id', 'archive'].includes(command)) assertZoneCurrent(context);
+  if (['search', 'alignment', 'finding', 'new-id', 'archive', 'takeover'].includes(command)) assertZoneCurrent(context);
   if (command === 'workspace-path') {
     // Reading the map brings its teammate list up to date with the manifest.
     try { approvedPeers(context, options.state); } catch { /* reported by the commands that use it */ }
@@ -1473,6 +1647,8 @@ async function main() {
     await upgradeZone(context);
   } else if (command === 'skills') {
     await skillsCommand(context, subcommand, args.slice(2));
+  } else if (command === 'takeover') {
+    await takeover(context);
   } else if (command === 'repo') {
     await repoCommand(context, subcommand, args.slice(2));
   } else if (command === 'new-id') {

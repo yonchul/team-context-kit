@@ -48,7 +48,7 @@ For recovery, preserve accessible working bytes in approved storage and pause ac
 
 ## Archive a departing member
 
-Preview via `ctx offboard --handle <member> --successor <active-member>`. Transfer the open questions and relevant historical links, and agree on who is responsible for decisions in each affected scope. Revoke direct grants, group membership and old sharing links via SharePoint. Close the departing session and finish sync before moving the folder. Then apply the archive with explicit handoff and revocation confirmation. Verify effective access, ID resolution and version history at the destination. Save the former location and version with historic evidence.
+Follow [Replace or cover a teammate](transition.md). In the pilot also check: the last changes of the departing member are synced before `ctx offboard`; direct grants, group membership and old sharing links are revoked; effective access, ID resolution and version history at `archive/<member>`; and that `ctx takeover` on the successor's computer waits until OneDrive has delivered every file. Save the former location and version with historic evidence.
 
 ## Record release evidence
 

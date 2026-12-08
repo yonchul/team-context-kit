@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-beta.6
+
+- **Replace or cover a teammate.** `ctx transition` links the person who leaves or is away with the one who takes over, and adds a new person in the same step. Both keep working in their own folders, and their assistants know about the handover. For an absence, the cover may get the right to decide the same topics until the administrator ends the transition. [Guide](docs/transition.md)
+- **`ctx offboard` passes the work on.** It uses the person linked by `ctx transition`, `--successor`, or nobody yet; `--finished` closes the work. Decision topics and the wiki curator role pass to the successor. The preview is readable text, `--json` keeps the structured one. `--confirm-handoff` is accepted and no longer needed, and `--confirm-revocation` is needed only on SharePoint.
+- **`ctx takeover`.** The successor's assistant copies the records into their own folder as one commit, after the owner agrees. Originals stay in the archive, and each copy names its original in `taken_over_from`. Records the successor already replaced become superseded, and equal IDs get a new number.
+- New core skill `ctx-transition`. `ctx status` reports `take_over`, `transitions` and `handover_notes` to members, and open handovers and topics without an active decision owner to the administrator.
+- Records of somebody who left stay in comparisons until a successor holds them. After that `ctx search` lists the originals as archived instead of current.
+- Accepted decisions stay valid in the checker after their topic passes to another person (`former` in the decision owner entry).
+- After a takeover, a finding for the original record is reused for the copy, and records already reviewed do not come up again.
+
 ## 1.0.0-beta.5
 
 - **Domain wiki (optional).** A shared folder, `knowledge/`, of reference knowledge after Andrej Karpathy's LLM Wiki pattern. Members submit documents and links, curators' assistants turn them into linked pages with a source for every statement, and every assistant answers from them. The administrator creates it with `ctx wiki init` or in `ctx init` and chooses the curators in `ctx team`. Four new skills: `ctx-domain` and `ctx-wiki-submit` for everyone, `ctx-wiki-ingest` and `ctx-wiki-lint` for curators. Teams without a wiki get no new files or skills. [Domain wiki](docs/wiki.md)

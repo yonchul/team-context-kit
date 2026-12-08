@@ -516,7 +516,8 @@ test('search and alignment keep working for remaining members after a peer is ar
   const remaining = ownZone(own.zone);
   const found = search(remaining, { state: options.state, terms: ['export'] });
   assert.ok(found.results.some(item => item.handle === 'anna'));
-  assert.deepEqual(alignment(remaining, options).coverage, []);
+  // Ben has not taken the records over yet, so Anna's notes stay in comparisons.
+  assert.deepEqual(alignment(remaining, options).coverage.map(item => item.handle), ['anna']);
 });
 
 test('upgrade preserves author text and reports a modified managed block', () => {
@@ -1571,7 +1572,8 @@ test('a team without a wiki gets no wiki files, skills or workspace folder, and 
 test('the administrator adds and removes wiki curators, and the last one stays', () => {
   const { root, env, zone, ctx } = wikiTeam();
   assert.match(run(['team', '--remove-curator', 'anna', '--yes'], root, env).stderr, /at least one curator/);
-  assert.throws(() => offboardPlan(root, manifestAt(root), 'anna', 'ben'), /only wiki curator/);
+  assert.throws(() => offboardPlan(root, manifestAt(root), 'anna'), /only wiki curator/);
+  assert.deepEqual(offboardPlan(root, manifestAt(root), 'anna', 'ben').manifest.knowledge.curators, ['ben']);
   assert.equal(run(['team', '--add-curator', 'ben', '--yes'], root, env).status, 0);
   assert.equal(JSON.parse(ctx('ben', 'status', '--json').stdout).required_action, 'upgrade');
   assert.equal(ctx('ben', 'upgrade', '--yes').status, 0);
@@ -1749,4 +1751,233 @@ test('init creates the wiki with the team, and SharePoint steps name the curator
   assert.match(made.stdout, /knowledge\/inbox > Manage access: give the project group Contribute/);
   const nobody = run(['init', '--name', 'No Curator', '--parent', location, '--provider', 'local', '--wiki', '--yes'], location, {});
   assert.match(nobody.stderr, /needs a curator/);
+});
+
+// A demo team with Olha added by a transition from Anna and joined on this device.
+function transitionTeam(...flags) {
+  const { sample, options } = setupDemo();
+  const { root } = sample;
+  const env = { CTX_STATE_DIR: sample.device_state };
+  const ctx = (handle, ...args) => run(args, handle ? path.join(root, 'members', handle) : root, env);
+  const ok = (handle, ...args) => {
+    const result = ctx(handle, ...args);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return result.stdout;
+  };
+  ok('', 'transition', '--from', 'anna', '--display-name', 'Olha Example', '--email', 'olha@example.test', '--yes', ...flags);
+  ok('olha', 'join', '--initial-commit', '--yes');
+  const report = handle => JSON.parse(ok(handle, 'status', '--json', '--offline'));
+  return { root, env, ctx, ok, report, options, zone: handle => path.join(root, 'members', handle) };
+}
+
+const commitAll = (zone, message) => { git(zone, ['add', '--all']); git(zone, ['commit', '-m', message]); };
+const recordIn = (zone, file) => frontMatter(fs.readFileSync(path.join(zone, file), 'utf8'));
+
+test('a transition keeps both folders working, and offboard passes the records to the successor', () => {
+  const { root, ctx, ok, report, options, zone } = transitionTeam();
+  const olha = zone('olha');
+  assert.deepEqual(memberAt(manifestAt(root), 'olha').roles, memberAt(manifestAt(root), 'anna').roles);
+  assert.deepEqual(report('anna').transitions.map(item => [item.as, item.with, item.kind]), [['handing_over', 'olha', 'permanent']]);
+  assert.deepEqual(report('olha').transitions.map(item => [item.as, item.with]), [['taking_over', 'anna']]);
+  assert.equal(report('olha').required_action, 'none');
+  // During the overlap Olha replaces one requirement for good and one in a draft, and uses an ID Anna also has.
+  const prd = (id, data, body = '\n# Own\n') => save(olha, 'requirements/' + id + '.md', { ...metadata('PRD', id, 'olha', 'Own ' + id, '2026-12-01'), ...data }, body);
+  prd('PRD-20261201-AAAA', { status: 'approved', supersedes: ['anna:PRD-20261129-0002'] });
+  prd('PRD-20261201-BBBB', { status: 'draft', supersedes: ['anna:PRD-20261129-0003'] });
+  prd('PRD-20261129-0004', {});
+  commitAll(olha, 'Own work');
+  fs.writeFileSync(path.join(olha, 'context/STATE.md'), '# Current state\n\nUnsaved edit.\n');
+  // Anna leaves an attachment, a personal skill and an unsaved edit behind.
+  const anna = zone('anna');
+  put(anna, 'sources/attachments/note.txt', 'evidence');
+  fs.appendFileSync(path.join(anna, 'sources/attachments/README.md'), '| sources/attachments/note.txt | text | 8 | ' + digest('evidence') + ' |\n');
+  put(anna, 'my-skills/weekly/SKILL.md', '---\nname: weekly\ndescription: Weekly note\n---\n\nWrite it.\n');
+  put(anna, 'temp/scratch.md', 'scratch');
+  const head = repo(anna);
+
+  assert.match(ok('', 'offboard', '--handle', 'anna', '--yes'), /Olha Example takes over/);
+  const archived = memberAt(manifestAt(root), 'anna');
+  assert.equal(archived.successor, 'olha');
+  assert.equal(archived.transition, undefined);
+  assert.equal(repo(path.join(root, 'archive/anna')), head);
+  const status = report('olha');
+  assert.equal(status.required_action, 'take_over');
+  assert.equal(status.next, 'ctx takeover --from anna');
+  assert.match(ctx('ben', 'takeover', '--yes').stdout, /Nothing to take over/);
+  const ben = ownZone(zone('ben'));
+  assert.ok(alignment(ben, options).coverage.some(item => item.handle === 'anna'));
+
+  // A preview changes nothing.
+  assert.match(ok('olha', 'takeover'), /Preview only/);
+  assert.equal(report('olha').required_action, 'take_over');
+  const output = ok('olha', 'takeover', '--yes');
+  assert.match(output, /53 records, 0 errors, 0 warnings/);
+  assert.equal(git(olha, ['log', '-1', '--format=%s']).stdout.trim(), 'Take over the records of Anna Example');
+  assert.deepEqual(require('../lib/git').status(olha).map(item => item.path), ['context/STATE.md']);
+  const first = recordIn(olha, 'requirements/PRD-20261129-0001.md');
+  assert.equal(first.data.owner, 'olha');
+  assert.deepEqual(first.data.taken_over_from, ['anna:PRD-20261129-0001']);
+  assert.match(first.body, /Saved follow-up/);
+  assert.equal(recordIn(olha, 'sources/SRC-20261129-0001.md').data.owner, 'anna');
+  assert.equal(recordIn(olha, 'requirements/PRD-20261129-0002.md').data.status, 'superseded');
+  assert.equal(recordIn(olha, 'requirements/PRD-20261129-0003.md').data.status, 'draft');
+  assert.equal(recordIn(olha, 'requirements/PRD-20261129-0004.md').data.title, 'Own PRD-20261129-0004');
+  assert.equal(fs.readFileSync(path.join(olha, 'sources/attachments/note.txt'), 'utf8'), 'evidence');
+  assert.match(fs.readFileSync(path.join(olha, 'sources/attachments/README.md'), 'utf8'), /note\.txt/);
+  assert.ok(fs.existsSync(path.join(olha, 'my-skills/weekly/SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(olha, '.claude/skills/weekly')));
+  assert.ok(!fs.existsSync(path.join(olha, 'temp/scratch.md')));
+  assert.match(fs.readFileSync(path.join(olha, 'context/handover-anna/HANDOFF.md'), 'utf8'), /\(\.\.\/\.\.\/requirements\/PRD-20261129-0001\.md\)/);
+  assert.deepEqual(report('olha').handover_notes, ['context/handover-anna']);
+  assert.equal(report('olha').takeovers, undefined);
+  assert.ok(fs.existsSync(path.join(root, 'archive/anna/requirements/PRD-20261129-0001.md')));
+
+  // Now Olha's copies are the current ones. The originals are history.
+  const after = ownZone(zone('ben'));
+  assert.deepEqual(alignment(after, options).coverage.map(item => item.handle), ['olha']);
+  const found = search(after, { state: options.state, terms: ['export'], limit: 100 }).results;
+  assert.ok(found.filter(item => item.handle === 'anna').every(item => item.tier === 'archived'));
+  assert.ok(found.some(item => item.handle === 'olha' && item.tier === 'active'));
+  assert.match(ctx('', 'transition', '--from', 'anna', '--to', 'ben', '--yes').stderr, /already took over/);
+
+  // The next person gets everything, with the whole trail.
+  ok('', 'offboard', '--handle', 'olha', '--successor', 'ben', '--yes');
+  assert.match(ok('ben', 'takeover', '--yes'), /103 records, 0 errors, 0 warnings/);
+  const copy = fs.readdirSync(path.join(zone('ben'), 'requirements')).filter(name => name.startsWith('PRD-'))
+    .map(name => recordIn(zone('ben'), 'requirements/' + name)).find(item => item.data.taken_over_from?.includes('anna:PRD-20261129-0001'));
+  assert.deepEqual(copy.data.taken_over_from, ['anna:PRD-20261129-0001', 'olha:PRD-20261129-0001']);
+  // Ben used the same IDs, so the copy has a new one and its link to the source follows.
+  assert.notEqual(copy.data.id, 'PRD-20261129-0001');
+  assert.ok(copy.body.includes('[' + copy.data.source_ids[0] + '](../sources/' + copy.data.source_ids[0] + '.md)'));
+});
+
+test('without a successor the records stay in comparisons until somebody is chosen or the work is closed', () => {
+  const { sample, options } = setupDemo();
+  const { root } = sample;
+  const env = { CTX_STATE_DIR: sample.device_state };
+  const ben = path.join(root, 'members/ben');
+  assert.equal(run(['team', '--scope', 'format', '--responsible', 'anna', '--delegation', 'Format', '--canonical-source', 'AB#1', '--yes'], root, env).status, 0);
+  const left = run(['offboard', '--handle', 'anna', '--yes'], root, env);
+  assert.equal(left.status, 0, left.stderr);
+  const team = () => JSON.parse(run(['status', '--json', '--offline'], root, env).stdout);
+  assert.equal(team().required_action, 'transition');
+  assert.ok(team().undecided_scopes.includes('format'));
+  assert.ok(alignment(ownZone(ben), options).coverage.some(item => item.handle === 'anna'));
+  // Two months later a new person comes.
+  const added = run(['transition', '--from', 'anna', '--display-name', 'Olha Example', '--email', 'olha@example.test', '--yes'], root, env);
+  assert.equal(added.status, 0, added.stderr);
+  assert.equal(team().required_action, 'none');
+  assert.deepEqual(team().handovers.map(item => [item.from, item.to]), [['anna', 'olha']]);
+  assert.deepEqual(team().undecided_scopes, []);
+  const olha = path.join(root, 'members/olha');
+  assert.equal(run(['join', '--initial-commit', '--yes'], olha, env).status, 0);
+  // OneDrive has not delivered everything yet: other work goes on, the takeover waits.
+  const missing = path.join(root, 'archive/anna/requirements/PRD-20261129-0005.md');
+  const bytes = fs.readFileSync(missing);
+  fs.rmSync(missing);
+  const waiting = JSON.parse(run(['status', '--json'], olha, env).stdout);
+  assert.equal(waiting.required_action, 'none');
+  assert.equal(waiting.takeovers[0].ready, false);
+  assert.match(run(['takeover', '--yes'], olha, env).stderr, /OneDrive has delivered/);
+  fs.writeFileSync(missing, bytes);
+  // Olha leaves before taking over: both open handovers wait for the next person.
+  assert.equal(run(['offboard', '--handle', 'olha', '--yes'], root, env).status, 0);
+  assert.deepEqual(team().handovers.map(item => [item.from, item.to]), [['anna', null], ['olha', null]]);
+  for (const handle of ['anna', 'olha']) assert.equal(run(['transition', '--from', handle, '--end', '--yes'], root, env).status, 0);
+  assert.deepEqual(team().handovers, []);
+  assert.deepEqual(alignment(ownZone(ben), options).coverage, []);
+});
+
+test('a temporary cover gets decision rights until the person is back, and decisions stay valid', () => {
+  const { root } = localTeam();
+  const decide = (...args) => {
+    const result = run([...args, '--yes'], root);
+    assert.equal(result.status, 0, result.stderr);
+  };
+  decide('team', '--scope', 'format', '--responsible', 'anna', '--delegation', 'Format', '--canonical-source', 'AB#1');
+  const route = () => manifestAt(root).decision_authorities.find(item => item.scope === 'format');
+  decide('transition', '--from', 'anna', '--to', 'ben', '--temporary', '--decide');
+  assert.deepEqual(route().delegates, ['ben']);
+  assert.match(run(['offboard', '--handle', 'ben', '--yes'], root).stderr, /in transition to/);
+  const zone = path.join(root, 'members/anna');
+  const today = require('../lib/records').dateToday();
+  const source = { ...metadata('SRC', 'SRC-20261201-AAAA', 'anna', 'Call', '2026-12-01'), source_type: 'meeting', author: 'Ben', event_date: today,
+    captured_at: today, acquisition: 'Notes', source_version: '1', source_locator: 'at 04:21' };
+  save(zone, 'sources/' + source.id + '.md', source, '\n# Call\n\nAgreed.\n');
+  const decision = (id, decided_by, decided_at) => save(zone, 'decisions/' + id + '.md', { ...metadata('DEC', id, 'anna', 'Format', '2026-12-01'), status: 'accepted',
+    evidence_state: 'verified', source_ids: [source.id], recorded_by: 'anna', decided_by, decided_at, decision_scope: 'format', decision_source_id: source.id, decision_locator: 'at 04:21' }, '\n# Format\n');
+  decision('DEC-20261201-AAAA', 'ben', today);
+  decision('DEC-20261201-BBBB', 'anna', '2026-12-01');
+  const errors = () => checkZone(ownZone(zone)).errors.filter(item => item.field === 'decided_by').map(item => item.file);
+  assert.deepEqual(errors(), []);
+  decide('transition', '--from', 'anna', '--end');
+  assert.equal(route().delegates, undefined);
+  assert.deepEqual(errors(), []);
+  const status = JSON.parse(run(['status', '--json'], zone).stdout);
+  assert.deepEqual(status.transitions.map(item => [item.as, item.with]), [['returned', 'ben']]);
+  // Another topic owner later: earlier decisions hold, one dated after the change does not.
+  decide('team', '--scope', 'format', '--responsible', 'ben', '--delegation', 'Format', '--canonical-source', 'AB#1');
+  assert.deepEqual(errors(), []);
+  decision('DEC-20261201-CCCC', 'anna', '2099-01-01');
+  assert.deepEqual(errors(), ['decisions/DEC-20261201-CCCC.md']);
+  assert.ok(fs.existsSync(path.join(root, 'members/anna')));
+});
+
+test('a finding and a reviewed record are recognised after somebody takes the record over', () => {
+  const { ok, options, zone } = transitionTeam();
+  // Anna and Olha each kept a finding for the same two records. Only one may remain after the takeover.
+  save(zone('olha'), 'requirements/PRD-20261201-AAAA.md', metadata('PRD', 'PRD-20261201-AAAA', 'olha', 'Own', '2026-12-01'), '\n# Own\n\n## Requirements\n\nPDF only.\n');
+  commitAll(zone('olha'), 'Own work');
+  commitAll(zone('anna'), 'Save the draft');
+  const ben = () => ownZone(zone('ben'));
+  const evidence = (handle, revision) => {
+    const file = 'requirements/PRD-20261129-0002.md';
+    const body = recordIn(handle === 'anna' ? zone('anna') : zone(handle), file).body;
+    return { record: handle + ':PRD-20261129-0002', path: file, revision, locator: 'Requirements', quote: body.split('## Requirements\n\n')[1].split('\n')[0] };
+  };
+  const input = pair => ({ class: 'incompatible_claims', subject: 'format', ask: 'anna', question: 'Which?', consequence: 'Different work.', evidence: pair });
+  const plan = planFinding(ben(), input([evidence('ben', repo(zone('ben'))), evidence('anna', repo(zone('anna')))]), options);
+  assert.equal(plan.action, 'create');
+  applyFinding(plan);
+  const file = path.join(zone('ben'), plan.relative);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"status": "open"', '"status": "not-relevant"'));
+  const own = { record: 'olha:PRD-20261201-AAAA', path: 'requirements/PRD-20261201-AAAA.md', revision: repo(zone('olha')), locator: 'Requirements', quote: 'PDF only.' };
+  const shared = [evidence('anna', repo(zone('anna'))), own];
+  for (const handle of ['anna', 'olha']) applyFinding(planFinding(ownZone(zone(handle)), input(shared), options));
+  for (const handle of ['anna', 'olha']) commitAll(zone(handle), 'Save the finding');
+  // Ben reviews all of Anna's and Olha's records on the topic.
+  for (;;) {
+    const page = alignment(ben(), options);
+    alignment(ben(), { ...options, ack: page.id });
+    if (page.coverage.every(item => !item.pending)) break;
+  }
+  ok('', 'offboard', '--handle', 'anna', '--yes');
+  assert.match(ok('olha', 'takeover', '--yes'), / 0 errors, 0 warnings/);
+  assert.equal(fs.readdirSync(path.join(zone('olha'), 'findings')).filter(name => name.startsWith('FND-')).length, 1);
+  const next = alignment(ben(), options);
+  assert.deepEqual(next.records, []);
+  assert.ok(next.coverage.find(item => item.handle === 'olha').reviewed_before_takeover > 0);
+  const same = planFinding(ben(), input([evidence('ben', repo(zone('ben'))), evidence('olha', repo(zone('olha')))]), options);
+  assert.equal(same.action, 'skip');
+  assert.equal(same.id, plan.id);
+  // A committed change by the new owner comes up again and reopens the same finding.
+  const changed = path.join(zone('olha'), 'requirements/PRD-20261129-0002.md');
+  fs.appendFileSync(changed, '\nMore.\n');
+  commitAll(zone('olha'), 'Change');
+  assert.deepEqual(alignment(ben(), options).records.map(item => item.id), ['PRD-20261129-0002']);
+  const reopened = planFinding(ben(), input([evidence('ben', repo(zone('ben'))), evidence('olha', repo(zone('olha')))]), options);
+  assert.equal(reopened.action, 'update');
+  assert.equal(reopened.id, plan.id);
+});
+
+test('the transition and offboard questions work without flags', () => {
+  const { root, location } = localTeam();
+  const state = path.join(location, 'device');
+  const started = wizard(['transition'], root, ['1', '1', 'Olha Example', 'olha@example.test', '', '', '1', 'y'], state);
+  assert.equal(started.status, 0, started.stdout + started.stderr);
+  const [leaving] = manifestAt(root).members;
+  assert.equal(leaving.transition.to, 'olha');
+  const left = wizard(['offboard'], root, ['1', 'y'], state);
+  assert.equal(left.status, 0, left.stdout + left.stderr);
+  assert.equal(memberAt(manifestAt(root), leaving.handle).successor, 'olha');
 });
